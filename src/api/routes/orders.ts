@@ -47,7 +47,7 @@ router.get('/:id', authMiddleware(), async (req: AuthenticatedRequest, res, next
 router.get('/entitlements/me', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
   try {
     const entitlements = await deliveryService.listBuyerEntitlements(req.auth!.userId);
-    res.json({ entitlements });
+    res.json({ entitlements: entitlements.map(({ tokenHash, ...e }) => e) });
   } catch (e) { next(e); }
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "@omnibiz/wealth-growth",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "OMNIBIZ Wealth & Growth Module — Standalone digital products marketplace, payments, ledger, referrals, moderation and secure delivery",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

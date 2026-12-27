@@ -8,13 +8,14 @@ import {
   RefundResponse,
 } from './types';
 import { PaymentStatus } from '../../types';
+import { config } from '../../config';
 import { sha256 } from '../../utils/crypto';
 
 export class MockPaymentAdapter implements PaymentAdapter {
   readonly name = 'mock' as const;
 
   isConfigured(): boolean {
-    return true;
+    return config.allowMockPayments;
   }
 
   async initiatePayment(req: InitiatePaymentRequest): Promise<InitiatePaymentResponse> {

@@ -32,7 +32,7 @@ app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     module: 'omnibiz-wealth-growth',
-    version: '0.1.0',
+    version: '0.1.1',
     payments: listAvailableAdapters(),
   });
 });
@@ -44,7 +44,7 @@ app.use(errorHandler);
 
 if (require.main === module) {
   app.listen(config.port, () => {
-    logger.info(`OMNIBIZ Wealth & Growth v0.1.0 listening on :${config.port}`);
+    logger.info(`OMNIBIZ Wealth & Growth v0.1.1 listening on :${config.port}`);
   });
 }
 

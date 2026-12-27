@@ -39,24 +39,25 @@ router.get('/search', async (req, res, next) => {
       limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 20,
       offset: req.query.offset ? parseInt(req.query.offset as string, 10) : 0,
     });
-    res.json(result);
+    res.json({ total: result.total, products: result.products.map(productService.toPublicProduct) });
   } catch (e) { next(e); }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', authMiddleware(false), async (req: AuthenticatedRequest, res, next) => {
   try {
     const product = await productService.getProductById(req.params.id);
     if (!product) return res.status(404).json({ error: 'Not found' });
-    if (product.status !== 'approved' && (!req.headers.authorization)) {
-      // Public only sees approved; authenticated sellers/admins handled separately
-    }
-    res.json(product);
+    const privileged = req.auth &&
+      (req.auth.userId === product.sellerId || req.auth.roles.some((r) => r === 'admin' || r === 'moderator'));
+    if (privileged) return res.json(product);
+    if (product.status !== 'approved') return res.status(404).json({ error: 'Not found' });
+    res.json(productService.toPublicProduct(product));
   } catch (e) { next(e); }
 });
 
 router.patch('/:id', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
   try {
-    const product = await productService.updateProduct(req.auth!, req.params.id, req.body);
+    const product = await productService.updateProduct(req.auth!, req.params.id, createSchema.partial().strict().parse(req.body));
     res.json(product);
   } catch (e) { next(e); }
 });
@@ -95,7 +96,10 @@ router.get('/seller/me', authMiddleware(), async (req: AuthenticatedRequest, res
 
 router.post('/:id/moderate', authMiddleware(), requireRole('admin', 'moderator'), async (req: AuthenticatedRequest, res, next) => {
   try {
-    const { decision, reason } = req.body;
+    const { decision, reason } = z.object({
+      decision: z.enum(['approve', 'reject', 'suspend']),
+      reason: z.string().max(1000).optional(),
+    }).parse(req.body);
     const product = await productService.moderateProduct(req.auth!, req.params.id, decision, reason);
     res.json(product);
   } catch (e) { next(e); }

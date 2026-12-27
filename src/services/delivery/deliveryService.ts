@@ -70,8 +70,8 @@ export async function issueDownloadToken(
   const tokenExpires = new Date(Date.now() + config.download.tokenTtlSeconds * 1000);
 
   await query(
-    `UPDATE download_entitlements SET token_hash = $1 WHERE id = $2`,
-    [tokenHash, entitlementId]
+    `UPDATE download_entitlements SET token_hash = $1, token_expires_at = $2 WHERE id = $3`,
+    [tokenHash, tokenExpires, entitlementId]
   );
 
   return {
@@ -89,25 +89,19 @@ export async function redeemDownloadToken(
   token: string
 ): Promise<{ storageKey: string; productId: string; signedUrl: string; mimeType?: string }> {
   const tokenHash = sha256(token);
+  // Single statement: check expiry, limit and revocation, and spend the token once.
   const result = await query(
-    `SELECT e.*, p.storage_key, p.file_mime_type, p.title
-     FROM download_entitlements e
-     JOIN products p ON p.id = e.product_id
-     WHERE e.token_hash = $1`,
+    `UPDATE download_entitlements e
+     SET download_count = e.download_count + 1, token_hash = NULL, token_expires_at = NULL
+     FROM products p
+     WHERE p.id = e.product_id AND e.token_hash = $1 AND e.token_expires_at > NOW()
+       AND e.expires_at > NOW() AND e.revoked_at IS NULL
+       AND e.download_count < e.download_limit AND p.storage_key IS NOT NULL
+     RETURNING e.id, e.product_id, p.storage_key, p.file_mime_type`,
     [tokenHash]
   );
   const row = result.rows[0];
   if (!row) throw new Error('Invalid or expired download token');
-  if (row.revoked_at) throw new Error('Access revoked');
-  if (new Date(row.expires_at) < new Date()) throw new Error('Entitlement expired');
-  if (row.download_count >= row.download_limit) throw new Error('Download limit reached');
-  if (!row.storage_key) throw new Error('File unavailable');
-
-  // Increment count
-  await query(
-    `UPDATE download_entitlements SET download_count = download_count + 1, token_hash = NULL WHERE id = $1`,
-    [row.id]
-  );
 
   // Signed URL interface — mock returns a placeholder; real adapter would sign S3/GCS URL
   const signedUrl = await generateSignedUrl(row.storage_key);

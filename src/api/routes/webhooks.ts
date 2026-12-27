@@ -12,7 +12,12 @@ const router = Router();
  */
 router.post('/:provider', async (req: Request, res: Response) => {
   const provider = req.params.provider as string;
-  const adapter = getPaymentAdapter(provider);
+  let adapter;
+  try {
+    adapter = getPaymentAdapter(provider);
+  } catch {
+    return res.status(404).json({ error: 'Unknown provider' });
+  }
 
   // Raw body needed for signature — assume express.raw or text parser for this route
   const rawBody = (req as any).rawBody || JSON.stringify(req.body);
@@ -45,10 +50,21 @@ router.post('/:provider', async (req: Request, res: Response) => {
     if (verification.status === 'success' && verification.providerReference) {
       // Find payment by provider reference
       const pay = await query(
-        'SELECT id, order_id FROM payments WHERE provider_reference = $1 OR idempotency_key = $1',
-        [verification.providerReference]
+        `SELECT id, order_id, amount_minor, currency FROM payments
+         WHERE (provider_reference = $1 OR idempotency_key = $1) AND provider = $2`,
+        [verification.providerReference, adapter.name]
       );
-      if (pay.rows[0]) {
+      const p = pay.rows[0];
+      if (p && (p.amount_minor !== verification.amountMinor || p.currency !== verification.currency)) {
+        logger.warn('Webhook amount or currency mismatch', { ref: verification.providerReference });
+        await query(
+          `UPDATE webhook_events SET processing_error = 'amount_or_currency_mismatch'
+           WHERE provider = $1 AND event_id = $2`,
+          [provider, verification.eventId]
+        );
+        return res.status(200).json({ status: 'rejected_mismatch' });
+      }
+      if (p) {
         await markOrderPaid(
           pay.rows[0].order_id,
           pay.rows[0].id,

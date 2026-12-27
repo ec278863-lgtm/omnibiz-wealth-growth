@@ -10,6 +10,9 @@ import { query, withTransaction } from '../../db/client';
 import { LedgerEntry, LedgerEntryType } from '../../types';
 import { logger } from '../../utils/logger';
 
+/** Fixed ID for the platform's own ledger account (the column is a UUID). */
+export const PLATFORM_ACCOUNT_ID = '00000000-0000-0000-0000-000000000000';
+
 function rowToEntry(row: any): LedgerEntry {
   return {
     id: row.id,
@@ -100,14 +103,14 @@ export async function recordSale(params: {
   sellerNetMinor: number;
   currency: string;
   reference: string;
-}): Promise<LedgerEntry[]> {
-  return withTransaction(async (client) => {
+}, existing?: PoolClient): Promise<LedgerEntry[]> {
+  const run = async (client: PoolClient) => {
     const entries: LedgerEntry[] = [];
 
     // Platform receives commission
     if (params.platformFeeMinor > 0) {
       entries.push(await postEntry({
-        accountId: 'platform',
+        accountId: PLATFORM_ACCOUNT_ID,
         accountType: 'platform',
         entryType: 'platform_commission',
         amountMinor: params.platformFeeMinor,
@@ -136,7 +139,7 @@ export async function recordSale(params: {
 
     // Gross sale record on platform side for GMV tracking
     entries.push(await postEntry({
-      accountId: 'platform',
+      accountId: PLATFORM_ACCOUNT_ID,
       accountType: 'platform',
       entryType: 'sale_gross',
       amountMinor: params.grossMinor,
@@ -150,7 +153,7 @@ export async function recordSale(params: {
 
     if (params.processingFeeMinor > 0) {
       entries.push(await postEntry({
-        accountId: 'platform',
+        accountId: PLATFORM_ACCOUNT_ID,
         accountType: 'platform',
         entryType: 'processing_fee',
         amountMinor: -params.processingFeeMinor, // cost
@@ -164,7 +167,9 @@ export async function recordSale(params: {
 
     logger.info('Sale recorded in ledger', { orderId: params.orderId, entries: entries.length });
     return entries;
-  });
+  };
+  // Join the caller's transaction so payment, ledger and delivery commit together.
+  return existing ? run(existing) : withTransaction(run);
 }
 
 export async function recordRefund(params: {
@@ -193,7 +198,7 @@ export async function recordRefund(params: {
 
     if (params.platformFeeReversalMinor > 0) {
       entries.push(await postEntry({
-        accountId: 'platform',
+        accountId: PLATFORM_ACCOUNT_ID,
         accountType: 'platform',
         entryType: 'refund_commission_reversal',
         amountMinor: -params.platformFeeReversalMinor,
@@ -245,27 +250,30 @@ export async function getSellerEarningsSummary(sellerId: string, currency?: stri
     params
   );
 
-  let gross = 0, commission = 0, refunds = 0, net = 0, referrals = 0;
+  let refunds = 0, net = 0, referrals = 0;
   const byCurrency: Record<string, number> = {};
 
   for (const row of result.rows) {
     const t = row.total as number;
     byCurrency[row.currency] = (byCurrency[row.currency] || 0) + t;
-    if (row.entry_type === 'seller_net') {
-      gross += t; // approximate; true gross is on platform
-      net += t;
-    } else if (row.entry_type === 'refund') {
-      refunds += Math.abs(t);
-      net += t;
-    } else if (row.entry_type === 'referral_reward' || row.entry_type === 'affiliate_commission') {
-      referrals += t;
-      net += t;
-    }
+    net += t;
+    if (row.entry_type === 'refund') refunds += Math.abs(t);
+    if (row.entry_type === 'referral_reward' || row.entry_type === 'affiliate_commission') referrals += t;
   }
 
+  // Gross and commission come from the order lines of paid orders.
+  const sales = await query(
+    `SELECT COALESCE(SUM(i.price_minor * i.quantity), 0)::int AS gross,
+            COALESCE(SUM(i.platform_fee_minor), 0)::int AS commission
+     FROM order_items i JOIN orders o ON o.id = i.order_id
+     WHERE i.seller_id = $1 AND o.paid_at IS NOT NULL ${currency ? 'AND i.currency = $2' : ''}`,
+    params
+  );
+
+  // Totals mix currencies when no currency is given; use byCurrency for display.
   return {
-    grossSalesMinor: gross,
-    platformCommissionMinor: commission,
+    grossSalesMinor: sales.rows[0].gross,
+    platformCommissionMinor: sales.rows[0].commission,
     refundsMinor: refunds,
     netEarningsMinor: net,
     referralRewardsMinor: referrals,

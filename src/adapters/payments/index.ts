@@ -1,29 +1,23 @@
 import { PaymentAdapter } from './types';
 import { MockPaymentAdapter } from './mockAdapter';
 import { PaystackAdapter } from './paystackAdapter';
-import { config } from '../../config';
 
 const mock = new MockPaymentAdapter();
 const paystack = new PaystackAdapter();
 
 /**
- * Select adapter: prefer configured real provider, else mock.
- * Flutterwave and Stripe adapters follow the same pattern (stubs for Phase 1).
+ * Select adapter. Never falls back to the mock unless it is explicitly enabled.
+ * Flutterwave and Stripe are not implemented.
  */
 export function getPaymentAdapter(preferred?: string): PaymentAdapter {
-  if (preferred === 'paystack' && paystack.isConfigured()) return paystack;
-  if (preferred === 'mock') return mock;
-  if (paystack.isConfigured()) return paystack;
-  return mock;
+  const available = [paystack, mock].filter((a) => a.isConfigured());
+  const chosen = preferred ? available.find((a) => a.name === preferred) : available[0];
+  if (!chosen) throw Object.assign(new Error('Payment provider not available'), { status: 400 });
+  return chosen;
 }
 
 export function listAvailableAdapters(): { name: string; configured: boolean }[] {
-  return [
-    { name: 'mock', configured: true },
-    { name: 'paystack', configured: paystack.isConfigured() },
-    { name: 'flutterwave', configured: Boolean(config.payments.flutterwave.secretKey) },
-    { name: 'stripe', configured: Boolean(config.payments.stripe.secretKey) },
-  ];
+  return [mock, paystack].map((a) => ({ name: a.name, configured: a.isConfigured() }));
 }
 
 export * from './types';

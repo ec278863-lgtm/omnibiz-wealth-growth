@@ -66,7 +66,9 @@ export async function createOrderAndInitiatePayment(
   const orderId = uuidv4();
   const itemId = uuidv4();
   const paymentId = uuidv4();
-  const idempotencyKey = `ord_${orderId}_${Date.now()}`;
+  // Paystack references allow only letters, digits, '-', '.' and '='
+  const idempotencyKey = `ord-${orderId}`;
+  const adapter = getPaymentAdapter(input.preferredProvider);
 
   const order = await withTransaction(async (client) => {
     const orderRes = await client.query(
@@ -112,13 +114,12 @@ export async function createOrderAndInitiatePayment(
       `INSERT INTO payments (
         id, order_id, provider, status, amount_minor, currency, idempotency_key
       ) VALUES ($1,$2,$3,'initiated',$4,$5,$6)`,
-      [paymentId, orderId, 'mock', priceMinor, product.currency, idempotencyKey]
+      [paymentId, orderId, adapter.name, priceMinor, product.currency, idempotencyKey]
     );
 
     return rowToOrder(orderRes.rows[0]);
   });
 
-  const adapter = getPaymentAdapter(input.preferredProvider);
   const init = await adapter.initiatePayment({
     orderId,
     amountMinor: priceMinor,
@@ -130,7 +131,13 @@ export async function createOrderAndInitiatePayment(
     platformFeeMinor,
   });
 
-  if (init.success && init.providerReference) {
+  if (!init.success) {
+    await query(`UPDATE payments SET status = 'failed', updated_at = NOW() WHERE id = $1`, [paymentId]);
+    await query(`UPDATE orders SET status = 'cancelled', updated_at = NOW() WHERE id = $1`, [orderId]);
+    throw Object.assign(new Error('Payment could not be started'), { status: 502 });
+  }
+
+  if (init.providerReference) {
     await query(
       `UPDATE payments SET provider = $1, provider_reference = $2, status = 'pending', updated_at = NOW() WHERE id = $3`,
       [adapter.name, init.providerReference, paymentId]
@@ -213,7 +220,7 @@ export async function markOrderPaid(
         sellerNetMinor: item.seller_net_minor,
         currency: item.currency,
         reference: providerReference,
-      });
+      }, client);
 
       // Create download entitlement
       const product = await client.query('SELECT download_limit FROM products WHERE id = $1', [item.product_id]);

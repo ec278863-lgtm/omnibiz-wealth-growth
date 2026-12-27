@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Break-even calculator</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:520px;margin:auto;padding:16px;background:#f4f7f3;color:#17231e}
+h1{font-size:24px;margin:0 0 4px}label{display:block;margin-top:10px;font-weight:600;font-size:14px}
+input{width:100%;box-sizing:border-box;padding:11px;border:1px solid #bdcabf;border-radius:10px;font:inherit}
+#out{margin-top:16px;background:#fff;border:1px solid #dce5dd;border-radius:14px;padding:14px}
+dl{display:grid;grid-template-columns:1fr auto;gap:6px;margin:0}dd{margin:0;font-weight:700;text-align:right}
+p.note{font-size:13px;color:#56665d}
+</style>
+</head>
+<body>
+<h1>Break-even calculator</h1>
+<p class="note">Enter amounts per order, in one currency. For a bundle, use the bundle price and bundle costs.</p>
+<form id="f">
+<label>Selling price <input name="price" inputmode="decimal"></label>
+<label>Product cost <input name="productCost" inputmode="decimal"></label>
+<label>Shipping and delivery <input name="shipping" inputmode="decimal"></label>
+<label>Other costs <input name="otherCost" inputmode="decimal"></label>
+<label>Payment fee % <input name="paymentFeeBps" inputmode="decimal"></label>
+<label>Payment fixed fee <input name="paymentFeeFixed" inputmode="decimal"></label>
+<label>OMNIBIZ commission % <input name="commissionBps" inputmode="decimal" value="12"></label>
+<label>Refunds and losses % <input name="refundBps" inputmode="decimal"></label>
+<label>Total ad spend <input name="adSpend" inputmode="decimal"></label>
+<label>Orders from those ads <input name="orders" inputmode="numeric"></label>
+</form>
+<div id="out" aria-live="polite">Enter a selling price.</div>
+<p class="note">Profit is not revenue. These are estimates from your own inputs, before tax.</p>
+<script src="breakeven.js"></script>
+<script>
+var form = document.getElementById('f'), out = document.getElementById('out');
+function money(n) { return (n / 100).toFixed(2); }
+function times(n) { return n === null ? '-' : n.toFixed(2) + 'x'; }
+form.addEventListener('input', function () {
+  try {
+    var i = {};
+    Array.prototype.forEach.call(form.elements, function (el) {
+      var t = el.value.trim(), n = t === '' ? 0 : Number(t);
+      if (!isFinite(n)) throw new Error('Use numbers only, without commas');
+      i[el.name] = el.name === 'orders' ? n : Math.round(n * 100);
+    });
+    if (!i.price) { out.textContent = 'Enter a selling price.'; return; }
+    var r = breakEven(i);
+    var rows = [['Gross margin', money(r.grossMargin)], ['Left per order before ads', money(r.contribution)],
+      ['Most you can pay for one sale (break-even CPA)', money(r.breakEvenCpa)],
+      ['Break-even ROAS', times(r.breakEvenRoas)], ['Your ROAS', times(r.actualRoas)],
+      ['Your cost per sale', r.actualCpa === null ? '-' : money(r.actualCpa)],
+      ['Revenue', money(r.revenue)], ['Profit or loss after ads', money(r.net)],
+      ['Profit margin', r.netMargin === null ? '-' : (r.netMargin * 100).toFixed(1) + '%']];
+    out.innerHTML = (r.contribution <= 0 ? '<p><strong>You lose money on each sale before any ads.</strong></p>' : '') +
+      '<dl>' + rows.map(function (x) { return '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>'; }).join('') + '</dl>';
+  } catch (e) { out.textContent = e.message; }
+});
+</script>
+</body>
+</html>

@@ -29,7 +29,11 @@ function boolEnv(key: string, fallback: boolean): boolean {
   return v === 'true' || v === '1';
 }
 
+// Unset NODE_ENV counts as production, so unsafe defaults are never on by accident.
+const isLocal = ['development', 'test'].includes(process.env.NODE_ENV ?? '');
+
 export const config = {
+  allowMockPayments: isLocal && boolEnv('ALLOW_MOCK_PAYMENTS', false),
   env: optionalEnv('NODE_ENV', 'development'),
   port: intEnv('PORT', 3100),
   logLevel: optionalEnv('LOG_LEVEL', 'info'),
@@ -41,7 +45,7 @@ export const config = {
   },
 
   jwt: {
-    secret: optionalEnv('JWT_SECRET', 'dev-only-secret-change-in-production'),
+    secret: isLocal ? optionalEnv('JWT_SECRET', 'dev-only-secret-change-in-production') : requireEnv('JWT_SECRET'),
     issuer: optionalEnv('JWT_ISSUER', 'omnibiz'),
     audience: optionalEnv('JWT_AUDIENCE', 'omnibiz-wealth-growth'),
   },

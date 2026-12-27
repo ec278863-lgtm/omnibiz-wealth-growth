@@ -24,3 +24,7 @@
 - No frontend UI (API-only by design for Phase 1)
 - Integration tests require a running PostgreSQL instance
 - File scanning / virus scan is an interface placeholder only
+
+## 0.1.1 - 2026-12-27
+- Fixed: paid orders failed in the ledger; unsigned mock webhooks could mark orders paid; no amount check on webhooks; sellers could attach others' files; unapproved products were public; download tokens never expired; ledger writes were outside the order transaction; invalid Paystack reference format; wrong seller earnings totals.
+- Added: break-even calculator, database migration 002, integration tests, GitHub Actions workflow.

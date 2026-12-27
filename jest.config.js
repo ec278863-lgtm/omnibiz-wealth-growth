@@ -13,5 +13,6 @@ module.exports = {
   coverageDirectory: 'coverage',
   moduleFileExtensions: ['ts', 'js', 'json'],
   verbose: true,
-  testTimeout: 30000
+  testTimeout: 30000,
+  setupFiles: ['<rootDir>/src/tests/setup.ts']
 };

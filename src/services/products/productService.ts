@@ -172,6 +172,12 @@ export async function updateProduct(
   return rowToProduct(result.rows[0]);
 }
 
+/** Removes private fields before a product is shown to the public. */
+export function toPublicProduct(p: Product) {
+  const { storageKey, fileHashSha256, rejectionReason, metadata, ...rest } = p;
+  return rest;
+}
+
 export async function getProductById(id: string): Promise<Product | null> {
   const result = await query('SELECT * FROM products WHERE id = $1', [id]);
   return result.rows[0] ? rowToProduct(result.rows[0]) : null;
@@ -232,6 +238,10 @@ export async function setProductFile(
   if (product.sellerId !== auth.userId && !auth.roles.includes('admin')) {
     throw new Error('Not authorized');
   }
+  // A seller may only attach files stored under their own prefix.
+  if (!storageKey.startsWith(`sellers/${product.sellerId}/`) || storageKey.includes('..')) {
+    throw new Error('Not authorized to use this storage key');
+  }
 
   // Duplicate content check by hash
   const dup = await query(
@@ -244,7 +254,8 @@ export async function setProductFile(
 
   const result = await query(
     `UPDATE products SET storage_key = $1, file_hash_sha256 = $2, file_size_bytes = $3,
-     file_mime_type = $4, updated_at = NOW() WHERE id = $5 RETURNING *`,
+     file_mime_type = $4,
+     status = CASE WHEN status = 'approved' THEN 'pending_review' ELSE status END, updated_at = NOW() WHERE id = $5 RETURNING *`,
     [storageKey, fileHashSha256, fileSizeBytes, fileMimeType, productId]
   );
   return rowToProduct(result.rows[0]);
@@ -314,6 +325,13 @@ export async function moderateProduct(
 ): Promise<Product> {
   if (!auth.roles.includes('admin') && !auth.roles.includes('moderator')) {
     throw new Error('Not authorized to moderate');
+  }
+
+  if (decision === 'approve') {
+    const current = await getProductById(productId);
+    if (current && current.status !== 'pending_review') {
+      throw new Error('Only products pending review can be approved');
+    }
   }
 
   const statusMap: Record<string, ProductStatus> = {
