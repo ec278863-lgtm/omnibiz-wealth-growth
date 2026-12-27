@@ -38,3 +38,8 @@
 - Added: mobile web app, shop profiles, categories (migration 004), search filters and sorting, public bundle list, product image links and benefits, demo mode with fictional data, browser tests.
 - Changed: live Paystack keys are refused.
 - Fixed: invalid search limits caused server errors.
+
+## 0.4.0 - 2026-12-27
+- Added: registration, sign-in, sign-out, sessions, recovery codes, password change, roles, moderator grant script, demo account separation, migration 005, upload design.
+- Changed: seller endpoints need the seller role; downloads need the signed-in buyer; tokens from another app are off unless EXTERNAL_JWT=true.
+- Fixed: any website could make signed-in requests (open CORS); moderators could approve their own listings.

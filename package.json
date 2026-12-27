@@ -1,6 +1,6 @@
 {
   "name": "@omnibiz/wealth-growth",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "OMNIBIZ Wealth & Growth Module \u2014 Standalone digital products marketplace, payments, ledger, referrals, moderation and secure delivery",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -17,7 +17,8 @@
     "lint": "eslint src --ext .ts",
     "docs:api": "echo 'API docs in docs/API.md'",
     "seed:demo": "ts-node src/demo/seed.ts",
-    "demo": "bash scripts/demo.sh"
+    "demo": "bash scripts/demo.sh",
+    "grant-moderator": "ts-node src/scripts/grant-moderator.ts"
   },
   "engines": {
     "node": ">=18.0.0"

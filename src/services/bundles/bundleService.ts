@@ -91,7 +91,8 @@ export async function listSellerBundles(sellerId: string) {
   return Promise.all(res.rows.map((r) => getBundle(r.id)));
 }
 
-export async function moderateBundle(id: string, decision: 'approve' | 'reject') {
+export async function moderateBundle(id: string, decision: 'approve' | 'reject', reviewerId?: string) {
+  if (reviewerId && (await getBundle(id)).sellerId === reviewerId) throw fail(403, 'You cannot moderate your own bundle');
   const res = await query(
     `UPDATE bundles SET status = $1, updated_at = NOW() WHERE id = $2 AND status = 'pending_review' RETURNING id`,
     [decision === 'approve' ? 'approved' : 'rejected', id]

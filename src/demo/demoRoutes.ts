@@ -3,28 +3,37 @@
  * with ALLOW_MOCK_PAYMENTS=true). Never available in production.
  */
 import { Router } from 'express';
-import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { config } from '../config';
 import { query } from '../db/client';
-import { authMiddleware, AuthenticatedRequest } from '../api/middleware/auth';
+import { authMiddleware, AuthenticatedRequest, fromOurApp } from '../api/middleware/auth';
+import { setSessionCookie } from '../api/routes/auth';
+import { createSession } from '../services/auth/authService';
 import { markOrderPaid } from '../services/orders/orderService';
 
 export const DEMO_USERS = {
-  buyer: { id: '10000000-0000-4000-8000-000000000001', roles: ['user'] },
-  seller: { id: '10000000-0000-4000-8000-000000000002', roles: ['user'] },
-  moderator: { id: '10000000-0000-4000-8000-000000000003', roles: ['moderator'] },
+  buyer: { id: '10000000-0000-4000-8000-000000000001', email: 'demo-buyer@demo.invalid', roles: ['buyer'] },
+  seller: { id: '10000000-0000-4000-8000-000000000002', email: 'demo-seller@demo.invalid', roles: ['buyer', 'seller'] },
 };
+
+/** Demo accounts have no password and can never be moderators (enforced by the database). */
+export async function ensureDemoUser(as: keyof typeof DEMO_USERS) {
+  const u = DEMO_USERS[as];
+  await query(
+    'INSERT INTO users (id, email, roles, is_demo) VALUES ($1,$2,$3,true) ON CONFLICT (id) DO NOTHING',
+    [u.id, u.email, u.roles]
+  );
+  return u;
+}
 
 const router = Router();
 
-router.post('/login', (req, res, next) => {
+router.post('/login', async (req, res, next) => {
   try {
+    if (!fromOurApp(req)) return res.status(403).json({ error: 'Request blocked' });
     const { as } = z.object({ as: z.enum(['buyer', 'seller']) }).parse(req.body);
-    const user = DEMO_USERS[as];
-    const token = jwt.sign({ sub: user.id, roles: user.roles }, config.jwt.secret,
-      { issuer: config.jwt.issuer, audience: config.jwt.audience, expiresIn: '8h' });
-    res.json({ token, userId: user.id, as });
+    const user = await ensureDemoUser(as!);
+    setSessionCookie(res, await createSession(user.id));
+    res.json({ userId: user.id, as });
   } catch (e) { next(e); }
 });
 

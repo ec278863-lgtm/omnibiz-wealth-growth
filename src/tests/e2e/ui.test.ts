@@ -75,6 +75,7 @@ describe('mobile web app', () => {
     await shot('4-shop');
     await page.goto(`${base}/#/account`);
     await page.getByRole('button', { name: 'Sign out' }).click();
+    await has('Create an account');
     await page.getByRole('button', { name: 'Sign in as demo seller' }).click();
     await has('Seller dashboard');
     await noSideScroll();
@@ -86,6 +87,37 @@ describe('mobile web app', () => {
     await page.getByLabel('Price', { exact: true }).fill('12.50');
     await page.getByRole('button', { name: 'Save draft' }).click();
     await has('<img src=x onerror=alert(1)> draft'); // shown as text, never run
+  });
+
+  it('registers, signs out, recovers and signs in', async () => {
+    await page.goto(`${base}/#/account`);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByText('Create an account').click();
+    await page.getByLabel('Your email').fill(`ui-${Date.now()}@example.com`);
+    const email = await page.getByLabel('Your email').inputValue();
+    await page.getByLabel('Choose a password').fill('a-long-test-password');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    const code = await page.locator('code').first().innerText();
+    await noSideScroll();
+    await shot('6-codes');
+    expect(await page.evaluate('document.cookie')).toBe(''); // HttpOnly
+    await page.getByRole('button', { name: 'I have saved them' }).click();
+    await has(`Signed in as ${email}`);
+    await page.goto(`${base}/#/sell`);
+    await has('Your account is a buyer account.');
+    await page.goto(`${base}/#/account`);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByText('Forgot password').click();
+    await page.getByLabel('Account email').fill(email);
+    await page.getByLabel('One recovery code').fill(code);
+    await page.getByLabel('New password').fill('another-long-password');
+    await page.getByRole('button', { name: 'Reset password' }).click();
+    await has('Password reset.');
+    await page.getByRole('button', { name: 'I have saved them' }).click();
+    await page.getByLabel('Email', { exact: true }).fill(email);
+    await page.getByLabel('Password', { exact: true }).fill('another-long-password');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await has(`Signed in as ${email}`);
   });
 
   it('shows unavailable and error states', async () => {

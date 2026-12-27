@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authMiddleware, AuthenticatedRequest, requireRole } from '../middleware/auth';
+import { authMiddleware, AuthenticatedRequest, requireRole, seller } from '../middleware/auth';
 import * as bundles from '../../services/bundles/bundleService';
 
 const router = Router();
 const id = z.string().uuid();
 const money = z.number().int().positive().max(2_000_000_000);
 
-router.post('/', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.post('/', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const input = z.object({
       title: z.string().min(3).max(200),
@@ -25,11 +25,11 @@ router.get('/', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/mine', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.get('/mine', seller, async (req: AuthenticatedRequest, res, next) => {
   try { res.json({ bundles: await bundles.listSellerBundles(req.auth!.userId) }); } catch (e) { next(e); }
 });
 
-router.post('/gift-offers', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.post('/gift-offers', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const b = z.object({ giftProductId: id, thresholdMinor: money }).parse(req.body);
     res.status(201).json(await bundles.createGift(req.auth!, b.giftProductId, b.thresholdMinor));
@@ -40,11 +40,11 @@ router.get('/gift-offers/:sellerId', async (req, res, next) => {
   try { res.json({ offers: await bundles.listGifts(id.parse(req.params.sellerId)) }); } catch (e) { next(e); }
 });
 
-router.delete('/gift-offers/:id', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.delete('/gift-offers/:id', seller, async (req: AuthenticatedRequest, res, next) => {
   try { await bundles.removeGift(req.auth!, id.parse(req.params.id)); res.status(204).end(); } catch (e) { next(e); }
 });
 
-router.put('/tiers/:productId', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.put('/tiers/:productId', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const b = z.object({
       tiers: z.array(z.object({
@@ -69,7 +69,7 @@ router.get('/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/:id/profit', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.get('/:id/profit', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const q = z.object({
       otherCostMinor: z.coerce.number().int().min(0).default(0),
@@ -80,14 +80,14 @@ router.get('/:id/profit', authMiddleware(), async (req: AuthenticatedRequest, re
   } catch (e) { next(e); }
 });
 
-router.post('/:id/moderate', authMiddleware(), requireRole('admin', 'moderator'), async (req, res, next) => {
+router.post('/:id/moderate', authMiddleware(), requireRole('admin', 'moderator'), async (req: AuthenticatedRequest, res, next) => {
   try {
     const { decision } = z.object({ decision: z.enum(['approve', 'reject']) }).parse(req.body);
-    res.json(await bundles.moderateBundle(id.parse(req.params.id), decision));
+    res.json(await bundles.moderateBundle(id.parse(req.params.id), decision, req.auth!.userId));
   } catch (e) { next(e); }
 });
 
-router.post('/:id/archive', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.post('/:id/archive', seller, async (req: AuthenticatedRequest, res, next) => {
   try { await bundles.archiveBundle(req.auth!, id.parse(req.params.id)); res.status(204).end(); } catch (e) { next(e); }
 });
 

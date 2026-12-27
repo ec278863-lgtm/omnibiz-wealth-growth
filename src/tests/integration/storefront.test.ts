@@ -5,7 +5,7 @@ import app from '../../index';
 import { config } from '../../config';
 import { closePool } from '../../db/client';
 
-const token = (sub: string, roles = ['user']) =>
+const token = (sub: string, roles = ['buyer', 'seller']) =>
   `Bearer ${jwt.sign({ sub, roles }, config.jwt.secret, { issuer: config.jwt.issuer, audience: config.jwt.audience })}`;
 const seller = randomUUID(), mod = token(randomUUID(), ['moderator']);
 const search = (q: string) => request(app).get(`/api/v1/products/search?sellerId=${seller}&${q}`);

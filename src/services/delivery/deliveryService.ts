@@ -86,7 +86,8 @@ export async function issueDownloadToken(
  * Does not expose storage credentials.
  */
 export async function redeemDownloadToken(
-  token: string
+  token: string,
+  buyerId: string
 ): Promise<{ storageKey: string; productId: string; signedUrl: string; mimeType?: string }> {
   const tokenHash = sha256(token);
   // Single statement: check expiry, limit and revocation, and spend the token once.
@@ -94,11 +95,11 @@ export async function redeemDownloadToken(
     `UPDATE download_entitlements e
      SET download_count = e.download_count + 1, token_hash = NULL, token_expires_at = NULL
      FROM products p
-     WHERE p.id = e.product_id AND e.token_hash = $1 AND e.token_expires_at > NOW()
+     WHERE p.id = e.product_id AND e.token_hash = $1 AND e.buyer_id = $2 AND e.token_expires_at > NOW()
        AND e.expires_at > NOW() AND e.revoked_at IS NULL
        AND e.download_count < e.download_limit AND p.storage_key IS NOT NULL
      RETURNING e.id, e.product_id, p.storage_key, p.file_mime_type`,
-    [tokenHash]
+    [tokenHash, buyerId]
   );
   const row = result.rows[0];
   if (!row) throw new Error('Invalid or expired download token');

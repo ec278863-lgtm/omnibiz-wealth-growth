@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authMiddleware, AuthenticatedRequest } from '../middleware/auth';
+import { AuthenticatedRequest, seller } from '../middleware/auth';
 import * as shops from '../../services/storefront/storefrontService';
 
 const router = Router();
@@ -9,11 +9,11 @@ router.get('/categories', async (_req, res, next) => {
   try { res.json({ categories: await shops.listCategories() }); } catch (e) { next(e); }
 });
 
-router.get('/me', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.get('/me', seller, async (req: AuthenticatedRequest, res, next) => {
   try { res.json({ shop: await shops.getStorefront(req.auth!.userId) }); } catch (e) { next(e); }
 });
 
-router.put('/me', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.put('/me', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const b = z.object({
       displayName: z.string().trim().min(2).max(60),

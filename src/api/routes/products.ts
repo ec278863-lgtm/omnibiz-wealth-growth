@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authMiddleware, AuthenticatedRequest, requireRole } from '../middleware/auth';
+import { authMiddleware, AuthenticatedRequest, requireRole, seller } from '../middleware/auth';
 import * as productService from '../../services/products/productService';
 import * as aiService from '../../services/ai/aiService';
 
@@ -36,7 +36,7 @@ const searchSchema = z.object({
 }).refine((v) => v.currency || (v.minPrice === undefined && v.maxPrice === undefined && !v.sort?.startsWith('price')),
   { message: 'Choose a currency before filtering or sorting by price' });
 
-router.post('/', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.post('/', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const input = createSchema.parse(req.body);
     const product = await productService.createProduct(req.auth!, input);
@@ -64,21 +64,21 @@ router.get('/:id', authMiddleware(false), async (req: AuthenticatedRequest, res,
   } catch (e) { next(e); }
 });
 
-router.patch('/:id', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.patch('/:id', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const product = await productService.updateProduct(req.auth!, req.params.id, createSchema.partial().strict().parse(req.body));
     res.json(product);
   } catch (e) { next(e); }
 });
 
-router.post('/:id/submit', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.post('/:id/submit', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const product = await productService.submitForReview(req.auth!, req.params.id);
     res.json(product);
   } catch (e) { next(e); }
 });
 
-router.post('/:id/file', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.post('/:id/file', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const { storageKey, fileHashSha256, fileSizeBytes, fileMimeType } = req.body;
     if (!storageKey || !fileHashSha256) {
@@ -96,7 +96,7 @@ router.post('/:id/file', authMiddleware(), async (req: AuthenticatedRequest, res
   } catch (e) { next(e); }
 });
 
-router.get('/seller/me', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.get('/seller/me', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const products = await productService.listSellerProducts(req.auth!.userId);
     res.json({ products });
@@ -114,7 +114,7 @@ router.post('/:id/moderate', authMiddleware(), requireRole('admin', 'moderator')
   } catch (e) { next(e); }
 });
 
-router.post('/ai/draft', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.post('/ai/draft', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const result = await aiService.draftDescription(req.body);
     res.json(result);

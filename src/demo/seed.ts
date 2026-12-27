@@ -4,12 +4,15 @@ import { closePool, query } from '../db/client';
 import * as products from '../services/products/productService';
 import * as bundles from '../services/bundles/bundleService';
 import { listCategories, saveStorefront } from '../services/storefront/storefrontService';
-import { DEMO_USERS } from './demoRoutes';
+import { DEMO_USERS, ensureDemoUser } from './demoRoutes';
 
 export async function seedDemo() {
   if (!config.allowMockPayments) throw new Error('Demo data needs NODE_ENV=development and ALLOW_MOCK_PAYMENTS=true');
   const seller = { userId: DEMO_USERS.seller.id, roles: ['user'] };
-  const moderator = { userId: DEMO_USERS.moderator.id, roles: ['moderator'] };
+  // Seeding reviews its own samples; this ID is not an account anyone can sign in to.
+  const moderator = { userId: '10000000-0000-4000-8000-000000000003', roles: ['moderator'] };
+  await ensureDemoUser('buyer');
+  await ensureDemoUser('seller');
   if ((await products.listSellerProducts(seller.userId)).length) return;
 
   const categories = await listCategories();

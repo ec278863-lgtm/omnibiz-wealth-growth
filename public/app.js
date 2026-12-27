@@ -2,7 +2,7 @@
 (function () {
   var main = document.getElementById('main');
   var statusEl = document.getElementById('status');
-  var demo = false, categories = [], turn = 0;
+  var demo = false, categories = [], turn = 0, me = null;
 
   // ---------- helpers ----------
   // All text goes in as text nodes, so seller content can never run as HTML.
@@ -27,12 +27,12 @@
     return Math.round(Number(text) * 100);
   }
   function say(text) { statusEl.textContent = ''; statusEl.textContent = text; }
-  function session() { try { return JSON.parse(sessionStorage.getItem('ob_session')); } catch (e) { return null; } }
-  function setSession(s) { try { s ? sessionStorage.setItem('ob_session', JSON.stringify(s)) : sessionStorage.removeItem('ob_session'); } catch (e) { say('This browser blocks sign-in storage'); } }
+  // The session lives in an HttpOnly cookie, which scripts cannot read.
+  function session() { return me; }
+  function refresh() { return api('auth/me').then(function (r) { me = r.user; return me; }); }
 
   function api(path, method, body) {
-    var headers = {}, s = session();
-    if (s) headers.Authorization = 'Bearer ' + s.token;
+    var headers = { 'X-Requested-With': 'omnibiz' };
     if (body) headers['Content-Type'] = 'application/json';
     return fetch(path.charAt(0) === '/' ? path : '/api/v1/' + path, { method: method || 'GET', headers: headers, body: body && JSON.stringify(body) })
       .catch(function () { throw new Error('No connection. Check your internet and try again.'); })
@@ -40,7 +40,7 @@
         if (res.status === 204) return null;
         return res.json().catch(function () { return {}; }).then(function (data) {
           if (res.ok) return data;
-          if (res.status === 401) setSession(null);
+          if (res.status === 401) me = null;
           var message = data.error || 'Something went wrong';
           try { message = JSON.parse(message).map(function (x) { return (x.path.join('.') + ' ' + x.message).trim(); }).join('. '); } catch (e) { /* plain text */ }
           var error = new Error(res.status === 429 ? 'Too many requests. Wait a minute and try again.' : message);
@@ -109,7 +109,7 @@
 
   function checkout(order, label) {
     if (!session()) return h('a', { class: 'btn', href: '#/account' }, 'Sign in to buy');
-    return form(label, field('Email for your receipt', 'email', { type: 'email', required: true, value: demo ? 'buyer@example.com' : null, autocomplete: 'email' }), function (v) {
+    return form(label, field('Email for your receipt', 'email', { type: 'email', required: true, value: me.isDemo ? 'buyer@example.com' : me.email, autocomplete: 'email' }), function (v) {
       return api('orders/checkout', 'POST', Object.assign({ buyerEmail: v.email, callbackUrl: location.origin + '/' }, order()))
         .then(function (r) { showOrder(r); });
     });
@@ -251,19 +251,54 @@
     });
   }
 
+  var newPassword = { type: 'password', required: true, minlength: 10, maxlength: 200, autocomplete: 'new-password' };
+  var emailAttrs = { type: 'email', required: true, autocomplete: 'email' };
+
+  /** Recovery codes are shown once and are never stored in the browser. */
+  function showCodes(codes, note) {
+    main.replaceChildren(h('h1', null, 'Save your recovery codes'),
+      h('div', { class: 'panel' }, h('p', null, note + ' Write these down or screenshot them. Each works once, and they are the only way back in if you forget your password.'),
+        h('ul', { class: 'plain' }, codes.map(function (c) { return h('li', null, h('code', null, c)); })),
+        h('div', { class: 'actions' }, button('I have saved them', function () { location.hash = '#/account'; return render(); }))));
+    main.focus();
+  }
+
   function account() {
-    var s = session();
-    if (s) return [h('h1', null, 'Account'), h('div', { class: 'panel' }, h('p', null, 'Signed in as demo ' + s.as + '.'),
-      button('Sign out', function () { setSession(null); render(); }, true))];
-    if (!demo) return [h('h1', null, 'Account'), empty('Sign-in comes from the main OMNIBIZ app, which is not connected yet.')];
-    function login(as) {
+    if (me) return [h('h1', null, 'Account'),
+      h('div', { class: 'panel' }, h('p', null, me.isDemo ? 'Signed in to a demo account.' : 'Signed in as ' + me.email),
+        h('p', { class: 'muted' }, 'Roles: ' + me.roles.join(', ')),
+        h('div', { class: 'actions' },
+          me.roles.indexOf('seller') < 0 && button('Become a seller', function () {
+            return api('auth/become-seller', 'POST').then(refresh).then(function () { location.hash = '#/sell'; });
+          }),
+          button('Sign out', function () { return api('auth/logout', 'POST').then(refresh).then(render); }, true))),
+      !me.isDemo && h('div', { class: 'panel' }, h('h2', null, 'Change password'),
+        form('Change password', [field('Current password', 'currentPassword', { type: 'password', required: true, autocomplete: 'current-password' }), field('New password (10 or more characters)', 'newPassword', newPassword)], function (v) {
+          return api('auth/password', 'POST', v).then(function (r) { showCodes(r.recoveryCodes, 'Password changed. Your old codes no longer work.'); });
+        }))];
+    function demoLogin(as) {
       return function () {
-        return api('demo/login', 'POST', { as: as }).then(function (r) { setSession(r); location.hash = as === 'seller' ? '#/sell' : '#/'; });
+        return api('demo/login', 'POST', { as: as }).then(refresh).then(function () { location.hash = as === 'seller' ? '#/sell' : '#/'; });
       };
     }
-    return [h('h1', null, 'Demo sign-in'), h('div', { class: 'panel' },
-      h('p', null, 'For testing only. These are not real accounts.'),
-      h('div', { class: 'actions' }, button('Sign in as demo buyer', login('buyer')), button('Sign in as demo seller', login('seller'), true)))];
+    return [h('h1', null, 'Sign in'),
+      h('div', { class: 'panel' }, form('Sign in', [field('Email', 'email', emailAttrs), field('Password', 'password', { type: 'password', required: true, autocomplete: 'current-password' })], function (v) {
+        return api('auth/login', 'POST', v).then(refresh).then(render);
+      })),
+      h('details', { class: 'panel' }, h('summary', null, 'Create an account'),
+        form('Create account', [field('Your email', 'email', emailAttrs), field('Choose a password (10 or more characters)', 'password', newPassword),
+          h('label', null, h('input', { type: 'checkbox', name: 'seller' }), 'I also want to sell')], function (v) {
+          return api('auth/register', 'POST', { email: v.email, password: v.password, seller: v.seller === 'on' }).then(function (r) {
+            me = r.user;
+            showCodes(r.recoveryCodes, 'Account created.');
+          });
+        })),
+      h('details', { class: 'panel' }, h('summary', null, 'Forgot password'),
+        form('Reset password', [field('Account email', 'email', emailAttrs), field('One recovery code', 'code', { required: true, autocomplete: 'off', autocapitalize: 'none' }), field('New password', 'newPassword', newPassword)], function (v) {
+          return api('auth/recover', 'POST', v).then(function (r) { showCodes(r.recoveryCodes, 'Password reset. Sign in with your new password.'); });
+        })),
+      demo && h('div', { class: 'panel' }, h('h2', null, 'Demo sign-in'), h('p', null, 'For testing only, with sample data.'),
+        h('div', { class: 'actions' }, button('Sign in as demo buyer', demoLogin('buyer'), true), button('Sign in as demo seller', demoLogin('seller'), true)))];
   }
 
   function needSignIn(title) {
@@ -290,7 +325,8 @@
   function sell() {
     var s = session();
     if (!s) return needSignIn('Sell');
-    return Promise.all([api('storefronts/me'), api('products/seller/me'), api('bundles/mine'), api('orders/earnings/me'), api('bundles/gift-offers/' + s.userId)]).then(function (all) {
+    if (s.roles.indexOf('seller') < 0) return [h('h1', null, 'Sell'), h('div', { class: 'panel' }, h('p', null, 'Your account is a buyer account.'), h('a', { class: 'btn', href: '#/account' }, 'Become a seller'))];
+    return Promise.all([api('storefronts/me'), api('products/seller/me'), api('bundles/mine'), api('orders/earnings/me'), api('bundles/gift-offers/' + s.id)]).then(function (all) {
       var shop = all[0].shop, list = all[1].products, sets = all[2].bundles, sum = all[3].summary, offers = all[4].offers;
       var live = list.filter(function (p) { return p.status === 'approved'; });
       function done(text) { say(text); return render(); }
@@ -299,7 +335,7 @@
           ? Object.keys(sum.byCurrency).map(function (c) { return h('p', null, 'Net ' + money(sum.byCurrency[c], c)); })
           : h('p', { class: 'muted' }, 'No sales yet.')),
         h('div', { class: 'panel' }, h('h2', null, 'Your shop page'),
-          shop && h('a', { href: '#/shop/' + s.userId }, 'View your shop'),
+          shop && h('a', { href: '#/shop/' + s.id }, 'View your shop'),
           form('Save shop', [field('Shop name', 'displayName', { required: true, minlength: 2, maxlength: 60, value: shop && shop.displayName }),
             h('label', null, 'About your shop', h('textarea', { name: 'bio', rows: 3, maxlength: 500 }, shop && shop.bio))], function (v) {
             return api('storefronts/me', 'PUT', v).then(function () { return done('Shop saved'); });
@@ -366,7 +402,7 @@
       a.getAttribute('href') === '#/' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
     });
     main.replaceChildren(empty('Loading...'));
-    Promise.resolve().then(function () {
+    refresh().then(function () {
       var page = Object.prototype.hasOwnProperty.call(pages, name) && pages[name];
       if (!page) throw Object.assign(new Error('missing'), { status: 404 });
       return page(id);

@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import { config } from './config';
 import { logger } from './utils/logger';
 import { errorHandler } from './api/middleware/errorHandler';
+import authRouter from './api/routes/auth';
 import productsRouter from './api/routes/products';
 import storefrontsRouter from './api/routes/storefronts';
 import demoRouter from './demo/demoRoutes';
@@ -27,7 +28,9 @@ app.use(helmet({
 }));
 // The web app is served before the API rate limit so page files never use it up.
 app.use(express.static(path.join(__dirname, '..', 'public')));
-app.use(cors({ origin: true, credentials: true }));
+app.set('trust proxy', config.trustProxy);
+// The web app is same-origin. Other websites get no access unless listed.
+app.use(cors({ origin: config.corsOrigins, credentials: true }));
 app.use(rateLimit({
   windowMs: config.rateLimit.windowMs,
   max: config.rateLimit.max,
@@ -46,12 +49,13 @@ app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     module: 'omnibiz-wealth-growth',
-    version: '0.3.0',
+    version: '0.4.0',
     payments: listAvailableAdapters(),
   });
 });
 
 app.use('/api/v1/products', productsRouter);
+app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/storefronts', storefrontsRouter);
 if (config.allowMockPayments) app.use('/api/v1/demo', demoRouter);
 app.use('/api/v1/bundles', bundlesRouter);

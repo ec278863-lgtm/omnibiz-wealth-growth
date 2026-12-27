@@ -34,6 +34,15 @@ const isLocal = ['development', 'test'].includes(process.env.NODE_ENV ?? '');
 
 export const config = {
   allowMockPayments: isLocal && boolEnv('ALLOW_MOCK_PAYMENTS', false),
+  isLocal,
+  corsOrigins: optionalEnv('CORS_ORIGINS').split(',').filter(Boolean),
+  trustProxy: intEnv('TRUST_PROXY', 0),
+  session: {
+    maxHours: intEnv('SESSION_MAX_HOURS', 168),
+    idleHours: intEnv('SESSION_IDLE_HOURS', 24),
+    attemptsPerWindow: intEnv('AUTH_ATTEMPTS_PER_15_MIN', 10),
+  },
+
   env: optionalEnv('NODE_ENV', 'development'),
   port: intEnv('PORT', 3100),
   logLevel: optionalEnv('LOG_LEVEL', 'info'),
@@ -45,7 +54,11 @@ export const config = {
   },
 
   jwt: {
-    secret: isLocal ? optionalEnv('JWT_SECRET', 'dev-only-secret-change-in-production') : requireEnv('JWT_SECRET'),
+    enabled: boolEnv('EXTERNAL_JWT', false),
+    // Only needed when tokens from the main app are accepted.
+    secret: boolEnv('EXTERNAL_JWT', false)
+      ? (isLocal ? optionalEnv('JWT_SECRET', 'dev-only-secret-change-in-production') : requireEnv('JWT_SECRET'))
+      : '',
     issuer: optionalEnv('JWT_ISSUER', 'omnibiz'),
     audience: optionalEnv('JWT_AUDIENCE', 'omnibiz-wealth-growth'),
   },

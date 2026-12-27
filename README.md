@@ -76,6 +76,12 @@ The server serves a phone-first web app at `/`: store with search and filters, p
 
 Try the demo (needs Docker; in GitHub Codespaces run `npm run demo`, then open the forwarded port 3100 and keep it private). The demo sign-in exists only when `NODE_ENV` is development or test and `ALLOW_MOCK_PAYMENTS=true`. Never enable it on a public server.
 
-Missing: real sign-in from the main app, file upload, ratings and reviews, moderator screens.
+Missing: file upload, ratings and reviews, moderator screens.
 
-Next task: file upload and storage.
+## Accounts (v0.4.0)
+
+Email and password accounts with server-side sessions (HttpOnly cookie), one-time recovery codes, and buyer, seller and moderator roles. Make someone a moderator on the server: `npm run grant-moderator -- person@example.com`. Changing requests made with the cookie must send `X-Requested-With: omnibiz`.
+
+Not built: email verification and email reset (no email service), two-factor sign-in, account deletion, link to a main OMNIBIZ app. A security review is needed before public use.
+
+Next task: file upload and storage (`docs/UPLOADS.md`).

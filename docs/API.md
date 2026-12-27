@@ -48,3 +48,6 @@ Auth: `Authorization: Bearer <JWT>` unless noted.
 - `PUT|GET /tiers/:productId` {tiers: [{minQuantity, discountBps}]}
 - `POST /gift-offers` {giftProductId, thresholdMinor}, `GET /gift-offers/:sellerId`, `DELETE /gift-offers/:id`
 - Checkout: `POST /api/v1/orders/checkout` takes `bundleId` instead of `productId`.
+
+## Accounts (`/api/v1/auth`)
+`POST /register` {email, password, seller?}, `POST /login`, `POST /logout`, `GET /me`, `POST /recover` {email, code, newPassword}, `POST /password` {currentPassword, newPassword}, `POST /become-seller`

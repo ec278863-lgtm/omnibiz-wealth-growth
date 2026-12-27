@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authMiddleware, AuthenticatedRequest } from '../middleware/auth';
+import { authMiddleware, AuthenticatedRequest, seller } from '../middleware/auth';
 import * as orderService from '../../services/orders/orderService';
 import * as deliveryService from '../../services/delivery/deliveryService';
 import * as ledgerService from '../../services/ledger/ledgerService';
@@ -60,16 +60,16 @@ router.post('/entitlements/:id/token', authMiddleware(), async (req: Authenticat
   } catch (e) { next(e); }
 });
 
-router.post('/download/redeem', async (req, res, next) => {
+router.post('/download/redeem', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
   try {
     const { token } = req.body;
     if (!token) return res.status(400).json({ error: 'token required' });
-    const result = await deliveryService.redeemDownloadToken(token);
+    const result = await deliveryService.redeemDownloadToken(token, req.auth!.userId);
     res.json(result);
   } catch (e) { next(e); }
 });
 
-router.get('/earnings/me', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+router.get('/earnings/me', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const summary = await ledgerService.getSellerEarningsSummary(req.auth!.userId);
     const entries = await ledgerService.listLedgerEntries(req.auth!.userId, { limit: 50 });

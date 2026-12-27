@@ -5,7 +5,7 @@ import app from '../../index';
 import { config } from '../../config';
 import { query, closePool } from '../../db/client';
 
-const token = (sub: string, roles = ['user']) =>
+const token = (sub: string, roles = ['buyer', 'seller']) =>
   `Bearer ${jwt.sign({ sub, roles }, config.jwt.secret, { issuer: config.jwt.issuer, audience: config.jwt.audience })}`;
 
 const seller = randomUUID(), other = randomUUID(), buyer = randomUUID(), mod = randomUUID();
@@ -84,10 +84,10 @@ describe('sell and deliver a digital product', () => {
     const id = list.body.entitlements[0].id;
     await request(app).post(`/api/v1/orders/entitlements/${id}/token`).set('Authorization', token(other)).expect(403);
     const t = (await request(app).post(`/api/v1/orders/entitlements/${id}/token`).set('Authorization', auth)).body.token;
-    await request(app).post('/api/v1/orders/download/redeem').send({ token: t }).expect(200);
-    await request(app).post('/api/v1/orders/download/redeem').send({ token: t }).expect(400);
+    await request(app).post('/api/v1/orders/download/redeem').set('Authorization', auth).send({ token: t }).expect(200);
+    await request(app).post('/api/v1/orders/download/redeem').set('Authorization', auth).send({ token: t }).expect(400);
     const t2 = (await request(app).post(`/api/v1/orders/entitlements/${id}/token`).set('Authorization', auth)).body.token;
     await query(`UPDATE download_entitlements SET token_expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1`, [id]);
-    await request(app).post('/api/v1/orders/download/redeem').send({ token: t2 }).expect(400);
+    await request(app).post('/api/v1/orders/download/redeem').set('Authorization', auth).send({ token: t2 }).expect(400);
   });
 });

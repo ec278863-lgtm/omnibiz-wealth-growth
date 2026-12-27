@@ -6,6 +6,7 @@ import { calculateCommission, validateMinPrice } from '../../utils/money';
 import { getProductById } from '../products/productService';
 import { getBundle, getTiers, listGifts } from '../bundles/bundleService';
 import { allocate, tierUnitPrice } from '../bundles/pricing';
+import { crossesDemoBoundary } from '../auth/authService';
 import { getPaymentAdapter } from '../../adapters/payments';
 import { recordSale } from '../ledger/ledgerService';
 import { createEntitlement } from '../delivery/deliveryService';
@@ -73,6 +74,9 @@ async function buildLines(buyerId: string, input: CreateOrderInput) {
   }
 
   if (sellerId === buyerId) throw new Error('Cannot purchase your own product');
+  if (await crossesDemoBoundary(buyerId, sellerId)) {
+    throw new Error('Demo accounts and real accounts cannot trade with each other');
+  }
   const subtotal = lines.reduce((a, l) => a + l.unitMinor * l.quantity, 0);
 
   for (const offer of await listGifts(sellerId)) {

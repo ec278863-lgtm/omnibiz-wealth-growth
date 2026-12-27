@@ -353,8 +353,13 @@ export async function moderateProduct(
     throw new Error('Not authorized to moderate');
   }
 
+  const target = await getProductById(productId);
+  if (target && target.sellerId === auth.userId) {
+    throw new Error('Not authorized to moderate your own product');
+  }
+
   if (decision === 'approve') {
-    const current = await getProductById(productId);
+    const current = target;
     if (current && current.status !== 'pending_review') {
       throw new Error('Only products pending review can be approved');
     }
