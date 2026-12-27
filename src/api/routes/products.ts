@@ -6,6 +6,8 @@ import * as aiService from '../../services/ai/aiService';
 
 const router = Router();
 
+// Ten of the dearest item must still fit in one order.
+const MAX_PRICE_MINOR = 200_000_000;
 const createSchema = z.object({
   title: z.string().min(3).max(200),
   description: z.string().min(10).max(20000),
@@ -13,11 +15,11 @@ const createSchema = z.object({
   type: z.enum(['guide','ebook','template','research_pack','educational','directory','business_kit','informational','other']),
   categoryId: z.string().uuid().optional(),
   tags: z.array(z.string().max(50)).max(20).optional(),
-  priceMinor: z.number().int().positive(),
+  priceMinor: z.number().int().positive().max(MAX_PRICE_MINOR),
   currency: z.string().length(3),
   licenceText: z.string().max(5000).optional(),
   downloadLimit: z.number().int().min(1).max(100).optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
   previewUrl: z.string().url().max(500).startsWith('https://').optional(),
 });
 
@@ -98,7 +100,12 @@ router.post('/:id/moderate', authMiddleware(), requireRole('admin', 'moderator')
 
 router.post('/ai/draft', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
-    const result = await aiService.draftDescription(req.body);
+    const input = z.object({
+      title: z.string().min(3).max(200),
+      type: createSchema.shape.type,
+      rawNotes: z.string().max(5000).optional(),
+    }).strict().parse(req.body);
+    const result = await aiService.draftDescription(input as Parameters<typeof aiService.draftDescription>[0]);
     res.json(result);
   } catch (e) { next(e); }
 });

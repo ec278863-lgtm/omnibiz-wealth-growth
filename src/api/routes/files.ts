@@ -4,6 +4,7 @@ import { config } from '../../config';
 import { query } from '../../db/client';
 import * as files from '../../services/files/fileService';
 import { attachment, getStorage, LocalStorage } from '../../adapters/storage';
+import { uploadSlots } from '../middleware/uploadSlots';
 import { authMiddleware, AuthenticatedRequest, requireRole, seller } from '../middleware/auth';
 
 const id = z.string().uuid();
@@ -12,12 +13,15 @@ const moderator = [authMiddleware(), requireRole('moderator', 'admin')];
 /** Mounted under /api/v1/products */
 export const productFiles = Router();
 
+const slots = uploadSlots();
+
 productFiles.put('/:id/files', seller,
   // Refuse strangers before reading their upload into memory.
   async (req: AuthenticatedRequest, _res: express.Response, next: express.NextFunction) => {
     try { await files.assertOwner(req.auth!, id.parse(req.params.id)); next(); } catch (e) { next(e); }
   },
-  express.raw({ type: () => true, limit: config.uploads.maxBytes }),
+  slots,
+  express.raw({ type: () => true, limit: config.uploads.maxBytes, inflate: false }),
   async (req: AuthenticatedRequest, res: express.Response, next: express.NextFunction) => {
     try {
       if (!Buffer.isBuffer(req.body)) throw Object.assign(new Error('Send the file as the request body'), { status: 400 });

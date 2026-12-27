@@ -62,9 +62,8 @@ router.post('/entitlements/:id/token', authMiddleware(), async (req: Authenticat
 
 router.post('/download/redeem', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
   try {
-    const { token } = req.body;
-    if (!token) return res.status(400).json({ error: 'token required' });
-    const result = await deliveryService.redeemDownloadToken(token, req.auth!.userId);
+    const { token } = z.object({ token: z.string().min(1).max(200) }).parse(req.body);
+    const result = await deliveryService.redeemDownloadToken(token!, req.auth!.userId);
     res.json(result);
   } catch (e) { next(e); }
 });

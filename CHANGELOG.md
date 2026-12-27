@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0 — 2026-12-27 (security pass)
+
+### Fixed
+- Dependencies: Zod 3.25.76 to 4.6.7; `uuid` removed (Node's own `randomUUID`); unused `multer` and `dayjs` removed
+- Sign-in lock could be cleared by simultaneous guesses
+- Seller could lift a suspension by deleting the file; could edit a product during review
+- Currency-only edits skipped checks
+- Main-app tokens without an expiry were accepted; demo sessions outlived demo mode
+- Archive and PDF checks could be bypassed
+- Local links could be forged with a secret written in the code; no upper limit on link lifetime
+- A repeat payment message could revive a refunded order
+- Sales failed once totals passed 2,147,483,647 minor units (migration 007)
+- Database error text was sent to callers; very large lists produced very large errors
+- Review-queue limit could be raced; no limit on simultaneous uploads
+
+### Changed
+- JSON request limit 200 KB; highest price 200,000,000 minor units
+- `DATABASE_URL` is required outside development and test
+
 ## 0.1.0 — 2026-12-26
 
 ### Added

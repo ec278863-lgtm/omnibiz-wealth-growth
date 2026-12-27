@@ -27,4 +27,14 @@ describe('storage adapters', () => {
     }
     expect(() => new R2Storage({ ...options, secretAccessKey: '' })).toThrow(/configured/);
   });
+  it('applies the same link limit and private headers on R2 as locally', async () => {
+    const url = new URL(await new R2Storage(options).downloadUrl(key, 'a.pdf', 10_000_000));
+    expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
+    expect(url.searchParams.get('response-cache-control')).toBe('private, no-store');
+  });
+  it('never overwrites a stored file on R2', async () => {
+    const sent: any[] = [];
+    await new R2Storage(options, { send: async (c: any) => { sent.push(c.input); } } as any).put(key, Buffer.from('x'), 'application/pdf');
+    expect(sent[0].IfNoneMatch).toBe('*');
+  });
 });

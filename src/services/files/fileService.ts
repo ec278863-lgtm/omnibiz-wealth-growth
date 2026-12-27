@@ -7,6 +7,7 @@ import { randomToken, sha256 } from '../../utils/crypto';
 import { getStorage } from '../../adapters/storage';
 import { inspectFile } from './inspect';
 import { getScanner } from './scanner';
+import { logger } from '../../utils/logger';
 
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 const isModerator = (a: AuthContext) => a.roles.some((r) => r === 'moderator' || r === 'admin');
@@ -30,7 +31,9 @@ async function wasSold(client: PoolClient, fileId: string): Promise<boolean> {
 
 /** Deletes stored bytes only when no order refers to the file. */
 async function discard(keys: string[]) {
-  for (const key of keys) await getStorage().remove(key).catch(() => undefined);
+  for (const key of keys) {
+    await getStorage().remove(key).catch((e) => logger.error('Stored file could not be deleted', { key, error: e.message }));
+  }
 }
 
 export async function assertOwner(auth: AuthContext, productId: string) {
@@ -42,10 +45,6 @@ export async function assertOwner(auth: AuthContext, productId: string) {
 export async function upload(auth: AuthContext, productId: string, name: string, mimeType: string, data: Buffer) {
   await assertOwner(auth, productId);
   inspectFile({ name, mimeType, data, allowed: config.uploads.allowedTypes, maxBytes: config.uploads.maxBytes });
-  const pending = await query(`SELECT COUNT(*)::int AS n FROM product_files WHERE seller_id = $1 AND status = 'quarantined' AND product_id <> $2`,
-    [auth.userId, productId]);
-  if (pending.rows[0].n >= config.uploads.maxPending) throw fail(429, 'Too many files are waiting for review');
-
   const scan = await getScanner().scan(data);
   const id = randomUUID();
   const key = `files/${auth.userId}/${randomToken(24)}`; // never derived from the file name
@@ -53,6 +52,12 @@ export async function upload(auth: AuthContext, productId: string, name: string,
   const stale: string[] = [];
   try {
     await withTransaction(async (client) => {
+      // One upload per seller at a time here, so the review-queue limit cannot be raced.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [auth.userId]);
+      const pending = await client.query(
+        `SELECT COUNT(*)::int AS n FROM product_files WHERE seller_id = $1 AND status = 'quarantined' AND product_id <> $2`,
+        [auth.userId, productId]);
+      if (pending.rows[0].n >= config.uploads.maxPending) throw fail(429, 'Too many files are waiting for review');
       // Lock the product so two uploads cannot both stay pending.
       await client.query('SELECT 1 FROM products WHERE id = $1 FOR UPDATE', [productId]);
       const old = await client.query(
@@ -147,7 +152,11 @@ export async function removeFile(auth: AuthContext, id: string) {
     if (await wasSold(client, id)) throw fail(409, 'Buyers have this file, so it cannot be deleted');
     await client.query(`UPDATE product_files SET status = 'deleted' WHERE id = $1`, [id]);
     if (f.current_file_id === id) {
-      await client.query(`UPDATE products SET current_file_id = NULL, status = 'draft', updated_at = NOW() WHERE id = $1`, [f.product_id]);
+      // Deleting a file never lifts a suspension or rejection.
+      await client.query(
+        `UPDATE products SET current_file_id = NULL,
+           status = CASE WHEN status IN ('suspended','rejected','archived') THEN status ELSE 'draft' END, updated_at = NOW()
+         WHERE id = $1`, [f.product_id]);
     }
     await record(client, id, auth.userId, 'deleted');
     stale.push(f.storage_key);

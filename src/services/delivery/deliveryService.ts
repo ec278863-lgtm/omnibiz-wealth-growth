@@ -1,9 +1,9 @@
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID as uuidv4 } from 'crypto';
 import { PoolClient } from 'pg';
 import { query } from '../../db/client';
 import { DownloadEntitlement } from '../../types';
 import { config } from '../../config';
-import { getStorage } from '../../adapters/storage';
+import { getStorage, linkSeconds } from '../../adapters/storage';
 import { randomToken, sha256 } from '../../utils/crypto';
 import { logger } from '../../utils/logger';
 
@@ -106,7 +106,7 @@ export async function redeemDownloadToken(
   const row = result.rows[0];
   if (!row) throw new Error('Invalid or expired download token, or the file is no longer available');
 
-  const ttl = config.storage.signedUrlTtlSeconds;
+  const ttl = linkSeconds(config.storage.signedUrlTtlSeconds);
   const signedUrl = await getStorage().downloadUrl(row.storage_key, row.original_name, ttl);
   logger.info('Download redeemed', { entitlementId: row.id, productId: row.product_id });
   return { productId: row.product_id, signedUrl, fileName: row.original_name, expiresInSeconds: ttl };

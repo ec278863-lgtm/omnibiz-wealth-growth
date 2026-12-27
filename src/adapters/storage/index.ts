@@ -22,6 +22,11 @@ export function assertKey(key: string): string {
   return key;
 }
 
+/** One rule for both providers: a download link never lasts longer than five minutes. */
+export function linkSeconds(ttl: number): number {
+  return Number.isFinite(ttl) ? Math.min(Math.floor(ttl), 300) : 60;
+}
+
 export function attachment(fileName: string): string {
   return `attachment; filename="${fileName.replace(/[^A-Za-z0-9 ._-]/g, '_')}"`;
 }
@@ -46,7 +51,7 @@ export class LocalStorage implements StorageAdapter {
     return hmacSha256(signingSecret(), `${key}\n${fileName}\n${expires}`);
   }
   async downloadUrl(key: string, fileName: string, ttlSeconds: number) {
-    const expires = Math.floor(Date.now() / 1000) + ttlSeconds;
+    const expires = Math.floor(Date.now() / 1000) + linkSeconds(ttlSeconds);
     const q = new URLSearchParams({ key: assertKey(key), name: fileName, expires: String(expires), sig: this.sign(key, fileName, expires) });
     return `/api/v1/files/blob?${q}`;
   }
@@ -70,7 +75,7 @@ export class R2Storage implements StorageAdapter {
     });
   }
   async put(key: string, data: Buffer, mimeType: string) {
-    await this.client.send(new PutObjectCommand({ Bucket: this.options.bucket, Key: assertKey(key), Body: data, ContentType: mimeType }));
+    await this.client.send(new PutObjectCommand({ Bucket: this.options.bucket, Key: assertKey(key), Body: data, ContentType: mimeType, IfNoneMatch: '*' }));
   }
   async remove(key: string) {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.options.bucket, Key: assertKey(key) }));
@@ -78,13 +83,14 @@ export class R2Storage implements StorageAdapter {
   async downloadUrl(key: string, fileName: string, ttlSeconds: number) {
     return getSignedUrl(this.client, new GetObjectCommand({
       Bucket: this.options.bucket, Key: assertKey(key),
-      ResponseContentDisposition: attachment(fileName), ResponseContentType: 'application/octet-stream',
-    }), { expiresIn: ttlSeconds });
+      ResponseContentDisposition: attachment(fileName), ResponseContentType: 'application/octet-stream', ResponseCacheControl: 'private, no-store',
+    }), { expiresIn: linkSeconds(ttlSeconds) });
   }
 }
 
 let instance: StorageAdapter | undefined;
 export function getStorage(): StorageAdapter {
+  if (!['local', 'r2'].includes(config.storage.provider)) throw new Error('STORAGE_PROVIDER must be local or r2');
   instance ??= config.storage.provider === 'r2' ? new R2Storage(config.storage.r2) : new LocalStorage();
   return instance;
 }

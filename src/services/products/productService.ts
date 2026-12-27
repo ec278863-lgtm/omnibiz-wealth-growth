@@ -1,4 +1,4 @@
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID as uuidv4 } from 'crypto';
 import { query, withTransaction } from '../../db/client';
 import { Product, ProductStatus, ProductType, AuthContext } from '../../types';
 import { config } from '../../config';
@@ -118,15 +118,15 @@ export async function updateProduct(
   if (existing.sellerId !== auth.userId && !auth.roles.includes('admin')) {
     throw new Error('Not authorized to update this product');
   }
-  if (['approved', 'suspended'].includes(existing.status) && !auth.roles.includes('admin')) {
-    // Price/content changes on live products require re-review
-    if (input.priceMinor !== undefined || input.description !== undefined || input.title !== undefined) {
-      // Will set status back to pending_review below if needed
-    }
+  // What a moderator is reading must not change under them.
+  if (existing.status === 'pending_review' && !auth.roles.includes('admin')) {
+    throw Object.assign(new Error('This product is being reviewed and cannot be edited yet'), { status: 409 });
   }
 
-  if (input.priceMinor !== undefined) {
-    validateMinPrice(input.priceMinor, input.currency || existing.currency, config.commission);
+  if (input.priceMinor !== undefined || input.currency !== undefined) {
+    const currency = input.currency ?? existing.currency;
+    if (!config.commission.supportedCurrencies.includes(currency)) throw new Error(`Unsupported currency: ${currency}`);
+    validateMinPrice(input.priceMinor ?? existing.priceMinor, currency, config.commission);
   }
 
   const fields: string[] = [];
@@ -166,12 +166,14 @@ export async function updateProduct(
   }
 
   fields.push(`updated_at = NOW()`);
-  values.push(productId);
+  values.push(productId, existing.status);
 
+  // Applies only if the status is still the one checked above.
   const result = await query(
-    `UPDATE products SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
+    `UPDATE products SET ${fields.join(', ')} WHERE id = $${idx} AND status = $${idx + 1} RETURNING *`,
     values
   );
+  if (!result.rows[0]) throw Object.assign(new Error('This product changed. Reload and try again.'), { status: 409 });
 
   return rowToProduct(result.rows[0]);
 }

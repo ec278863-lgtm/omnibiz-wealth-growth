@@ -1,4 +1,4 @@
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID as uuidv4 } from 'crypto';
 import { query, withTransaction } from '../../db/client';
 import { Order, OrderItem, AuthContext, OrderStatus } from '../../types';
 import { config } from '../../config';
@@ -209,8 +209,11 @@ export async function markOrderPaid(
     // Idempotency: skip if already paid
     const orderRes = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
     if (!orderRes.rows[0]) throw new Error('Order not found');
-    if (orderRes.rows[0].status === 'paid' || orderRes.rows[0].status === 'fulfilled') {
-      logger.info('Order already paid, skipping', { orderId });
+    // Only an unpaid order can become paid. A repeat or late message never revives
+    // a refunded, cancelled or disputed order.
+    const status = orderRes.rows[0].status;
+    if (status !== 'pending' && status !== 'awaiting_payment') {
+      logger.warn('Payment success ignored for this order state; check it by hand', { orderId, status });
       return;
     }
 

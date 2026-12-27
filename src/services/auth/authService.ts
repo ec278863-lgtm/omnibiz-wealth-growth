@@ -39,8 +39,9 @@ export async function userForSession(token: string): Promise<User | null> {
     `UPDATE sessions s SET last_seen_at = NOW() FROM users u
      WHERE s.token_hash = $1 AND u.id = s.user_id AND s.expires_at > NOW()
        AND s.last_seen_at > NOW() - make_interval(hours => $2)
+       AND (NOT u.is_demo OR $3::boolean)
      RETURNING u.id, u.email, u.roles, u.is_demo`,
-    [sha256(token), config.session.idleHours]
+    [sha256(token), config.session.idleHours, config.allowMockPayments]
   );
   return res.rows[0] ? toUser(res.rows[0]) : null;
 }
@@ -67,23 +68,23 @@ export async function register(email: string, password: string, seller: boolean)
 }
 
 export async function login(email: string, password: string): Promise<User> {
-  const res = await query('SELECT * FROM users WHERE lower(email) = lower($1) AND NOT is_demo', [email]);
+  // The attempt is counted before the password is checked, in one statement,
+  // so guesses sent at the same moment cannot slip past the lock.
+  const res = await query(
+    `UPDATE users SET
+       failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
+       locked_until = CASE WHEN failed_logins + 1 >= $2 THEN NOW() + make_interval(mins => $3) END
+     WHERE lower(email) = lower($1) AND NOT is_demo AND (locked_until IS NULL OR locked_until <= NOW())
+     RETURNING *`,
+    [email, MAX_FAILURES, LOCK_MINUTES]
+  );
   const row = res.rows[0];
   const ok = await verifyPassword(password, row?.password_hash ?? (await dummyHash));
-  if (row?.locked_until && new Date(row.locked_until) > new Date()) {
-    throw fail(429, 'Too many failed sign-ins. Try again later or use a recovery code.');
+  if (!row) {
+    const locked = await query('SELECT 1 FROM users WHERE lower(email) = lower($1) AND NOT is_demo AND locked_until > NOW()', [email]);
+    if (locked.rowCount) throw fail(429, 'Too many failed sign-ins. Try again later or use a recovery code.');
   }
-  if (!row || !ok) {
-    if (row) {
-      await query(
-        `UPDATE users SET failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
-           locked_until = CASE WHEN failed_logins + 1 >= $2 THEN NOW() + make_interval(mins => $3) END
-         WHERE id = $1`,
-        [row.id, MAX_FAILURES, LOCK_MINUTES]
-      );
-    }
-    throw fail(401, 'Wrong email or password');
-  }
+  if (!row || !ok) throw fail(401, 'Wrong email or password');
   await query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [row.id]);
   return toUser(row);
 }
@@ -127,6 +128,7 @@ export async function becomeSeller(userId: string): Promise<User> {
        updated_at = NOW() WHERE id = $1 RETURNING *`,
     [userId]
   );
+  if (!res.rows[0]) throw fail(404, 'Account not found');
   return toUser(res.rows[0]);
 }
 

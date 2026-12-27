@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import dotenv from 'dotenv';
 import { CommissionConfig } from '../types';
 
@@ -32,6 +33,21 @@ function boolEnv(key: string, fallback: boolean): boolean {
 // Unset NODE_ENV counts as production, so unsafe defaults are never on by accident.
 const isLocal = ['development', 'test'].includes(process.env.NODE_ENV ?? '');
 
+const weak = (v: string) => v.length < 32 || v.startsWith('change-me');
+
+/** A secret for signing local links. Placeholders are never used: a random one replaces them. */
+function privateSecret(key: string): string {
+  const v = optionalEnv(key);
+  return weak(v) ? randomBytes(32).toString('hex') : v;
+}
+
+function mainAppSecret(): string {
+  if (isLocal) return optionalEnv('JWT_SECRET', 'dev-only-secret-change-in-production');
+  const v = requireEnv('JWT_SECRET');
+  if (weak(v)) throw new Error('JWT_SECRET must be a random value of at least 32 characters');
+  return v;
+}
+
 export const config = {
   allowMockPayments: isLocal && boolEnv('ALLOW_MOCK_PAYMENTS', false),
   isLocal,
@@ -48,7 +64,10 @@ export const config = {
   logLevel: optionalEnv('LOG_LEVEL', 'info'),
 
   database: {
-    url: optionalEnv('DATABASE_URL', 'postgresql://omnibiz:omnibiz_secret@localhost:5432/omnibiz_wealth_growth'),
+    // The built-in address is for development only.
+    url: isLocal
+      ? optionalEnv('DATABASE_URL', 'postgresql://omnibiz:omnibiz_secret@localhost:5432/omnibiz_wealth_growth')
+      : requireEnv('DATABASE_URL'),
     poolMin: intEnv('DB_POOL_MIN', 2),
     poolMax: intEnv('DB_POOL_MAX', 10),
   },
@@ -56,9 +75,7 @@ export const config = {
   jwt: {
     enabled: boolEnv('EXTERNAL_JWT', false),
     // Only needed when tokens from the main app are accepted.
-    secret: boolEnv('EXTERNAL_JWT', false)
-      ? (isLocal ? optionalEnv('JWT_SECRET', 'dev-only-secret-change-in-production') : requireEnv('JWT_SECRET'))
-      : '',
+    secret: boolEnv('EXTERNAL_JWT', false) ? mainAppSecret() : '',
     issuer: optionalEnv('JWT_ISSUER', 'omnibiz'),
     audience: optionalEnv('JWT_AUDIENCE', 'omnibiz-wealth-growth'),
   },
@@ -122,7 +139,7 @@ export const config = {
   },
 
   download: {
-    tokenSecret: optionalEnv('DOWNLOAD_TOKEN_SECRET', 'dev-download-secret'),
+    tokenSecret: privateSecret('DOWNLOAD_TOKEN_SECRET'),
     tokenTtlSeconds: intEnv('DOWNLOAD_TOKEN_TTL_SECONDS', 3600),
     defaultLimit: intEnv('DEFAULT_DOWNLOAD_LIMIT', 5),
   },

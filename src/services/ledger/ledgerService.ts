@@ -4,7 +4,7 @@
  * Uses integer minor units only.
  */
 
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID as uuidv4 } from 'crypto';
 import { PoolClient } from 'pg';
 import { query, withTransaction } from '../../db/client';
 import { LedgerEntry, LedgerEntryType } from '../../types';
@@ -26,7 +26,7 @@ function rowToEntry(row: any): LedgerEntry {
     productId: row.product_id,
     reference: row.reference,
     description: row.description,
-    balanceAfterMinor: row.balance_after_minor,
+    balanceAfterMinor: row.balance_after_minor === null ? row.balance_after_minor : Number(row.balance_after_minor),
     metadata: row.metadata || {},
     createdAt: row.created_at,
   };
@@ -56,11 +56,11 @@ export async function postEntry(input: PostEntryInput, client?: PoolClient): Pro
 
   // Compute running balance for this account
   const balRes = await q(
-    `SELECT COALESCE(SUM(amount_minor), 0)::int AS balance
+    `SELECT COALESCE(SUM(amount_minor), 0)::bigint AS balance
      FROM ledger_entries WHERE account_id = $1 AND account_type = $2 AND currency = $3`,
     [input.accountId, input.accountType, input.currency]
   );
-  const prevBalance = balRes.rows[0].balance as number;
+  const prevBalance = Number(balRes.rows[0].balance);
   const balanceAfter = prevBalance + input.amountMinor;
 
   const result = await q(
@@ -220,11 +220,11 @@ export async function getAccountBalance(
   currency: string
 ): Promise<number> {
   const result = await query(
-    `SELECT COALESCE(SUM(amount_minor), 0)::int AS balance
+    `SELECT COALESCE(SUM(amount_minor), 0)::bigint AS balance
      FROM ledger_entries WHERE account_id = $1 AND account_type = $2 AND currency = $3`,
     [accountId, accountType, currency]
   );
-  return result.rows[0].balance;
+  return Number(result.rows[0].balance);
 }
 
 export async function getSellerEarningsSummary(sellerId: string, currency?: string): Promise<{
@@ -243,7 +243,7 @@ export async function getSellerEarningsSummary(sellerId: string, currency?: stri
     `SELECT
        entry_type,
        currency,
-       SUM(amount_minor)::int AS total
+       SUM(amount_minor)::bigint AS total
      FROM ledger_entries
      WHERE account_id = $1 AND account_type = 'seller' ${currencyFilter}
      GROUP BY entry_type, currency`,
@@ -254,7 +254,7 @@ export async function getSellerEarningsSummary(sellerId: string, currency?: stri
   const byCurrency: Record<string, number> = {};
 
   for (const row of result.rows) {
-    const t = row.total as number;
+    const t = Number(row.total);
     byCurrency[row.currency] = (byCurrency[row.currency] || 0) + t;
     net += t;
     if (row.entry_type === 'refund') refunds += Math.abs(t);
@@ -263,8 +263,8 @@ export async function getSellerEarningsSummary(sellerId: string, currency?: stri
 
   // Gross and commission come from the order lines of paid orders.
   const sales = await query(
-    `SELECT COALESCE(SUM(i.price_minor * i.quantity), 0)::int AS gross,
-            COALESCE(SUM(i.platform_fee_minor), 0)::int AS commission
+    `SELECT COALESCE(SUM(i.price_minor * i.quantity), 0)::bigint AS gross,
+            COALESCE(SUM(i.platform_fee_minor), 0)::bigint AS commission
      FROM order_items i JOIN orders o ON o.id = i.order_id
      WHERE i.seller_id = $1 AND o.paid_at IS NOT NULL ${currency ? 'AND i.currency = $2' : ''}`,
     params
@@ -272,8 +272,8 @@ export async function getSellerEarningsSummary(sellerId: string, currency?: stri
 
   // Totals mix currencies when no currency is given; use byCurrency for display.
   return {
-    grossSalesMinor: sales.rows[0].gross,
-    platformCommissionMinor: sales.rows[0].commission,
+    grossSalesMinor: Number(sales.rows[0].gross),
+    platformCommissionMinor: Number(sales.rows[0].commission),
     refundsMinor: refunds,
     netEarningsMinor: net,
     referralRewardsMinor: referrals,

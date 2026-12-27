@@ -7,7 +7,7 @@ import { config } from '../../config';
 import { query, closePool } from '../../db/client';
 
 const token = (sub: string, roles = ['buyer', 'seller']) =>
-  `Bearer ${jwt.sign({ sub, roles }, config.jwt.secret, { issuer: config.jwt.issuer, audience: config.jwt.audience })}`;
+  `Bearer ${jwt.sign({ sub, roles }, config.jwt.secret, { issuer: config.jwt.issuer, audience: config.jwt.audience, expiresIn: 600 })}`;
 
 const seller = randomUUID(), other = randomUUID(), buyer = randomUUID(), mod = randomUUID();
 let productId = '';

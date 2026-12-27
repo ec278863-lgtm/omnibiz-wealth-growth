@@ -9,6 +9,7 @@ export interface AuthenticatedRequest extends Request {
 }
 
 export const SESSION_COOKIE = 'ob_session';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function sessionToken(req: Request): string | undefined {
   const match = (req.headers.cookie ?? '').match(/(?:^|;\s*)ob_session=([a-f0-9]{64})/);
@@ -34,7 +35,10 @@ async function identify(req: AuthenticatedRequest): Promise<void> {
       const p = jwt.verify(header.slice(7), config.jwt.secret, {
         algorithms: ['HS256'], issuer: config.jwt.issuer, audience: config.jwt.audience,
       }) as any;
-      req.auth = { userId: p.sub, roles: p.roles || ['buyer'], email: p.email };
+      const roles: unknown = p.roles ?? ['buyer'];
+      // A token must expire and name a real user ID.
+      if (typeof p.exp !== 'number' || !UUID.test(String(p.sub)) || !Array.isArray(roles)) return;
+      req.auth = { userId: p.sub, roles: roles.filter((r): r is string => typeof r === 'string'), email: p.email };
     } catch { /* treated as signed out */ }
   }
 }

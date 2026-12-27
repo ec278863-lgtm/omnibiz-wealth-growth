@@ -6,7 +6,7 @@ import { config } from '../../config';
 
 export const pdf = (text: string = randomUUID()) => Buffer.from(`%PDF-1.4\n% ${text}\ntrailer<<>>\n%%EOF\n`);
 export const bearer = (sub: string, roles: string[]) =>
-  `Bearer ${jwt.sign({ sub, roles }, config.jwt.secret, { issuer: config.jwt.issuer, audience: config.jwt.audience })}`;
+  `Bearer ${jwt.sign({ sub, roles }, config.jwt.secret, { issuer: config.jwt.issuer, audience: config.jwt.audience, expiresIn: 600 })}`;
 
 export const sendFile = (auth: string, productId: string, data = pdf(), name = 'guide.pdf', type = 'application/pdf') =>
   request(app).put(`/api/v1/products/${productId}/files`).query({ name }).set('Authorization', auth).set('Content-Type', type).send(data);

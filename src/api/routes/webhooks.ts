@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { query } from '../../db/client';
 import { getPaymentAdapter } from '../../adapters/payments';
+import { config } from '../../config';
 import { markOrderPaid } from '../../services/orders/orderService';
 import { logger } from '../../utils/logger';
 
@@ -12,6 +13,8 @@ const router = Router();
  */
 router.post('/:provider', async (req: Request, res: Response) => {
   const provider = req.params.provider as string;
+  // Mock messages carry no signature, so only automated tests may send them.
+  if (provider === 'mock' && config.env !== 'test') return res.status(404).json({ error: 'Unknown provider' });
   let adapter;
   try {
     adapter = getPaymentAdapter(provider);
@@ -19,8 +22,9 @@ router.post('/:provider', async (req: Request, res: Response) => {
     return res.status(404).json({ error: 'Unknown provider' });
   }
 
-  // Raw body needed for signature — assume express.raw or text parser for this route
-  const rawBody = (req as any).rawBody || JSON.stringify(req.body);
+  // The signature covers the exact bytes received, so nothing is rebuilt from parsed data.
+  const rawBody = (req as any).rawBody as string | undefined;
+  if (!rawBody) return res.status(400).json({ error: 'Send a JSON body' });
 
   try {
     const verification = await adapter.verifyWebhook(req.headers as any, rawBody);

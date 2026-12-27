@@ -1,5 +1,7 @@
 name: test
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -21,6 +23,8 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # Fails the build when a known vulnerability is found in any installed library
+      - run: npm audit --audit-level=moderate
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm run migrate
