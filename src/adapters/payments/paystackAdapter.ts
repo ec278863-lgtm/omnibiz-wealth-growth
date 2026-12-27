@@ -25,7 +25,8 @@ export class PaystackAdapter implements PaymentAdapter {
   readonly name = 'paystack' as const;
 
   isConfigured(): boolean {
-    return Boolean(config.payments.paystack.secretKey);
+    // Test mode only: live keys are refused until real-money release is approved.
+    return config.payments.paystack.secretKey.startsWith('sk_test_');
   }
 
   private headers() {

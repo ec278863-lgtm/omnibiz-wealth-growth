@@ -18,7 +18,23 @@ const createSchema = z.object({
   licenceText: z.string().max(5000).optional(),
   downloadLimit: z.number().int().min(1).max(100).optional(),
   metadata: z.record(z.unknown()).optional(),
+  previewUrl: z.string().url().max(500).startsWith('https://').optional(),
 });
+
+const whole = z.coerce.number().int().min(0).max(2_000_000_000).optional();
+const searchSchema = z.object({
+  q: z.string().max(100).optional(),
+  categoryId: z.string().uuid().optional(),
+  sellerId: z.string().uuid().optional(),
+  type: createSchema.shape.type.optional(),
+  currency: z.string().length(3).optional(),
+  minPrice: whole,
+  maxPrice: whole,
+  sort: z.enum(['newest', 'price_asc', 'price_desc']).optional(),
+  limit: z.coerce.number().int().min(1).max(48).default(12),
+  offset: z.coerce.number().int().min(0).max(100000).default(0),
+}).refine((v) => v.currency || (v.minPrice === undefined && v.maxPrice === undefined && !v.sort?.startsWith('price')),
+  { message: 'Choose a currency before filtering or sorting by price' });
 
 router.post('/', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -30,15 +46,8 @@ router.post('/', authMiddleware(), async (req: AuthenticatedRequest, res, next) 
 
 router.get('/search', async (req, res, next) => {
   try {
-    const result = await productService.searchProducts({
-      query: req.query.q as string,
-      categoryId: req.query.categoryId as string,
-      currency: req.query.currency as string,
-      minPrice: req.query.minPrice ? parseInt(req.query.minPrice as string, 10) : undefined,
-      maxPrice: req.query.maxPrice ? parseInt(req.query.maxPrice as string, 10) : undefined,
-      limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 20,
-      offset: req.query.offset ? parseInt(req.query.offset as string, 10) : 0,
-    });
+    const { q, ...filters } = searchSchema.parse(req.query);
+    const result = await productService.searchProducts({ query: q, ...filters });
     res.json({ total: result.total, products: result.products.map(productService.toPublicProduct) });
   } catch (e) { next(e); }
 });

@@ -18,6 +18,13 @@ router.post('/', authMiddleware(), async (req: AuthenticatedRequest, res, next) 
   } catch (e) { next(e); }
 });
 
+router.get('/', async (req, res, next) => {
+  try {
+    const f = z.object({ sellerId: id.optional(), productId: id.optional() }).parse(req.query);
+    res.json({ bundles: await bundles.listPublicBundles(f) });
+  } catch (e) { next(e); }
+});
+
 router.get('/mine', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
   try { res.json({ bundles: await bundles.listSellerBundles(req.auth!.userId) }); } catch (e) { next(e); }
 });

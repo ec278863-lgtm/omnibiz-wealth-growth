@@ -74,6 +74,18 @@ export async function getBundle(id: string) {
   };
 }
 
+/** Approved bundles that can be bought right now, optionally for one seller or containing one product. */
+export async function listPublicBundles(filter: { sellerId?: string; productId?: string }) {
+  const res = await query(
+    `SELECT b.id FROM bundles b
+     WHERE b.status = 'approved' AND ($1::uuid IS NULL OR b.seller_id = $1)
+       AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM bundle_items i WHERE i.bundle_id = b.id AND i.product_id = $2))
+     ORDER BY b.created_at DESC LIMIT 12`,
+    [filter.sellerId ?? null, filter.productId ?? null]
+  );
+  return (await Promise.all(res.rows.map((r) => getBundle(r.id)))).filter((b) => b.available);
+}
+
 export async function listSellerBundles(sellerId: string) {
   const res = await query('SELECT id FROM bundles WHERE seller_id = $1 ORDER BY created_at DESC', [sellerId]);
   return Promise.all(res.rows.map((r) => getBundle(r.id)));

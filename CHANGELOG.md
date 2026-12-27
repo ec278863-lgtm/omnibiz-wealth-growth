@@ -33,3 +33,8 @@
 - Added: bundles with gift items, quantity discounts, spend-threshold free gifts, bundle profit check, migration 003, tests.
 - Changed: checkout accepts `bundleId` or `productId`; orders can have several items.
 - Fixed: the processing fee would have been recorded once per order line.
+
+## 0.3.0 - 2026-12-27
+- Added: mobile web app, shop profiles, categories (migration 004), search filters and sorting, public bundle list, product image links and benefits, demo mode with fictional data, browser tests.
+- Changed: live Paystack keys are refused.
+- Fixed: invalid search limits caused server errors.

@@ -1,3 +1,4 @@
+import path from 'path';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -6,6 +7,8 @@ import { config } from './config';
 import { logger } from './utils/logger';
 import { errorHandler } from './api/middleware/errorHandler';
 import productsRouter from './api/routes/products';
+import storefrontsRouter from './api/routes/storefronts';
+import demoRouter from './demo/demoRoutes';
 import bundlesRouter from './api/routes/bundles';
 import ordersRouter from './api/routes/orders';
 import webhooksRouter from './api/routes/webhooks';
@@ -13,7 +16,17 @@ import { listAvailableAdapters } from './adapters/payments';
 
 const app = express();
 
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      'img-src': ["'self'", 'data:', 'https:'],
+      // Plain http is only used for local demos.
+      ...(config.allowMockPayments ? { 'upgrade-insecure-requests': null } : {}),
+    },
+  },
+}));
+// The web app is served before the API rate limit so page files never use it up.
+app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use(cors({ origin: true, credentials: true }));
 app.use(rateLimit({
   windowMs: config.rateLimit.windowMs,
@@ -33,12 +46,14 @@ app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     module: 'omnibiz-wealth-growth',
-    version: '0.2.0',
+    version: '0.3.0',
     payments: listAvailableAdapters(),
   });
 });
 
 app.use('/api/v1/products', productsRouter);
+app.use('/api/v1/storefronts', storefrontsRouter);
+if (config.allowMockPayments) app.use('/api/v1/demo', demoRouter);
 app.use('/api/v1/bundles', bundlesRouter);
 app.use('/api/v1/orders', ordersRouter);
 
@@ -46,7 +61,7 @@ app.use(errorHandler);
 
 if (require.main === module) {
   app.listen(config.port, () => {
-    logger.info(`OMNIBIZ Wealth & Growth v0.2.0 listening on :${config.port}`);
+    logger.info(`OMNIBIZ Wealth & Growth v0.3.0 listening on :${config.port}`);
   });
 }
 

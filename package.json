@@ -1,7 +1,7 @@
 {
   "name": "@omnibiz/wealth-growth",
-  "version": "0.2.0",
-  "description": "OMNIBIZ Wealth & Growth Module — Standalone digital products marketplace, payments, ledger, referrals, moderation and secure delivery",
+  "version": "0.3.0",
+  "description": "OMNIBIZ Wealth & Growth Module \u2014 Standalone digital products marketplace, payments, ledger, referrals, moderation and secure delivery",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
@@ -10,12 +10,14 @@
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "migrate": "ts-node src/db/migrate.ts",
     "migrate:down": "ts-node src/db/migrate.ts --down",
-    "test": "jest --coverage --forceExit",
+    "test": "jest --coverage --forceExit --runInBand",
     "test:unit": "jest --testPathPattern=unit --forceExit",
     "test:integration": "jest --testPathPattern=integration --forceExit",
     "test:security": "jest --testPathPattern=security --forceExit",
     "lint": "eslint src --ext .ts",
-    "docs:api": "echo 'API docs in docs/API.md'"
+    "docs:api": "echo 'API docs in docs/API.md'",
+    "seed:demo": "ts-node src/demo/seed.ts",
+    "demo": "bash scripts/demo.sh"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -50,9 +52,17 @@
     "jest": "^29.7.0",
     "ts-jest": "^29.2.4",
     "supertest": "^7.0.0",
-    "@types/supertest": "^6.0.2"
+    "@types/supertest": "^6.0.2",
+    "playwright": "1.63.0"
   },
-  "keywords": ["omnibiz", "marketplace", "digital-products", "payments", "ledger", "referrals"],
+  "keywords": [
+    "omnibiz",
+    "marketplace",
+    "digital-products",
+    "payments",
+    "ledger",
+    "referrals"
+  ],
   "license": "UNLICENSED",
   "private": true
 }

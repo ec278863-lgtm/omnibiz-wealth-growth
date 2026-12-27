@@ -7,6 +7,7 @@ import { generateSlug, sha256 } from '../../utils/crypto';
 import { logger } from '../../utils/logger';
 
 export interface CreateProductInput {
+  previewUrl?: string;
   title: string;
   description: string;
   shortDescription?: string;
@@ -21,6 +22,7 @@ export interface CreateProductInput {
 }
 
 export interface UpdateProductInput {
+  previewUrl?: string;
   title?: string;
   description?: string;
   shortDescription?: string;
@@ -80,8 +82,8 @@ export async function createProduct(
     `INSERT INTO products (
       id, seller_id, title, slug, description, short_description, type,
       category_id, tags, price_minor, currency, status, licence_text,
-      download_limit, metadata
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'draft',$12,$13,$14)
+      download_limit, metadata, preview_url
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'draft',$12,$13,$14,$15)
     RETURNING *`,
     [
       id,
@@ -98,6 +100,7 @@ export async function createProduct(
       input.licenceText || null,
       input.downloadLimit ?? config.download.defaultLimit,
       JSON.stringify(input.metadata || {}),
+      input.previewUrl || null,
     ]
   );
 
@@ -140,6 +143,7 @@ export async function updateProduct(
     price_minor: input.priceMinor,
     currency: input.currency,
     licence_text: input.licenceText,
+    preview_url: input.previewUrl,
     download_limit: input.downloadLimit,
   };
 
@@ -175,7 +179,11 @@ export async function updateProduct(
 /** Removes private fields before a product is shown to the public. */
 export function toPublicProduct(p: Product) {
   const { storageKey, fileHashSha256, rejectionReason, metadata, ...rest } = p;
-  return rest;
+  const raw = (metadata as { benefits?: unknown }).benefits;
+  const benefits = Array.isArray(raw)
+    ? raw.filter((b): b is string => typeof b === 'string').slice(0, 3).map((b) => b.slice(0, 80))
+    : [];
+  return { ...rest, benefits };
 }
 
 export async function getProductById(id: string): Promise<Product | null> {
@@ -268,6 +276,9 @@ export async function searchProducts(opts: {
   currency?: string;
   minPrice?: number;
   maxPrice?: number;
+  sellerId?: string;
+  type?: string;
+  sort?: 'newest' | 'price_asc' | 'price_desc';
   limit?: number;
   offset?: number;
 }): Promise<{ products: Product[]; total: number }> {
@@ -301,7 +312,22 @@ export async function searchProducts(opts: {
     params.push(opts.maxPrice);
   }
 
+  if (opts.sellerId) {
+    conditions.push(`seller_id = $${idx++}`);
+    params.push(opts.sellerId);
+  }
+  if (opts.type) {
+    conditions.push(`type = $${idx++}`);
+    params.push(opts.type);
+  }
+
   const where = conditions.join(' AND ');
+  // Fixed list: user input never reaches ORDER BY.
+  const order = {
+    newest: 'published_at DESC NULLS LAST, id',
+    price_asc: 'price_minor ASC, id',
+    price_desc: 'price_minor DESC, id',
+  }[opts.sort ?? 'newest'];
   const limit = opts.limit ?? 20;
   const offset = opts.offset ?? 0;
 
@@ -310,7 +336,7 @@ export async function searchProducts(opts: {
 
   params.push(limit, offset);
   const result = await query(
-    `SELECT * FROM products WHERE ${where} ORDER BY published_at DESC NULLS LAST LIMIT $${idx++} OFFSET $${idx}`,
+    `SELECT * FROM products WHERE ${where} ORDER BY ${order} LIMIT $${idx++} OFFSET $${idx}`,
     params
   );
 
