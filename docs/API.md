@@ -39,3 +39,12 @@ Auth: `Authorization: Bearer <JWT>` unless noted.
 ## Health
 
 `GET /health` — module status and configured payment adapters.
+
+## Bundles (`/api/v1/bundles`)
+- `POST /` {title, priceMinor, items: [{productId, isGift?}]} (seller; starts pending review)
+- `GET /mine`, `GET /:id` (public when available), `POST /:id/archive`
+- `POST /:id/moderate` {decision: approve|reject} (moderator)
+- `GET /:id/profit?otherCostMinor=&refundBps=` (owner)
+- `PUT|GET /tiers/:productId` {tiers: [{minQuantity, discountBps}]}
+- `POST /gift-offers` {giftProductId, thresholdMinor}, `GET /gift-offers/:sellerId`, `DELETE /gift-offers/:id`
+- Checkout: `POST /api/v1/orders/checkout` takes `bundleId` instead of `productId`.

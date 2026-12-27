@@ -6,6 +6,7 @@ import { config } from './config';
 import { logger } from './utils/logger';
 import { errorHandler } from './api/middleware/errorHandler';
 import productsRouter from './api/routes/products';
+import bundlesRouter from './api/routes/bundles';
 import ordersRouter from './api/routes/orders';
 import webhooksRouter from './api/routes/webhooks';
 import { listAvailableAdapters } from './adapters/payments';
@@ -32,19 +33,20 @@ app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     module: 'omnibiz-wealth-growth',
-    version: '0.1.1',
+    version: '0.2.0',
     payments: listAvailableAdapters(),
   });
 });
 
 app.use('/api/v1/products', productsRouter);
+app.use('/api/v1/bundles', bundlesRouter);
 app.use('/api/v1/orders', ordersRouter);
 
 app.use(errorHandler);
 
 if (require.main === module) {
   app.listen(config.port, () => {
-    logger.info(`OMNIBIZ Wealth & Growth v0.1.1 listening on :${config.port}`);
+    logger.info(`OMNIBIZ Wealth & Growth v0.2.0 listening on :${config.port}`);
   });
 }
 

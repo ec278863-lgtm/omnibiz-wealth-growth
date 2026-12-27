@@ -60,12 +60,14 @@ See `docs/INTEGRATION.md` for the exact contract Claude should use.
 
 UNLICENSED — proprietary OMNIBIZ module.
 
-## Status on 27 December 2026 (v0.1.1)
+## Status on 27 December 2026 (v0.2.0)
 
 Tested against PostgreSQL 16 with mock payments: create, review, approve, checkout, webhook, delivery, seller earnings. Break-even calculator: open `public/breakeven.html`.
 
-Not working or not built: real Paystack test, file upload and storage (download links are mock), refunds, referral/affiliate and moderation routes, referral rewards on sales, bundles, storefront pages, product-page UI, analytics, CRO checklist, ad angles, content generator, UGC campaigns, real AI. Paystack payments collect into one account; seller payouts are not implemented. Not connected to any main OMNIBIZ app.
+Not working or not built: real Paystack test, file upload and storage (download links are mock), refunds, referral/affiliate and moderation routes, referral rewards on sales, storefront pages, product-page UI, analytics, CRO checklist, ad angles, content generator, UGC campaigns, real AI. Paystack payments collect into one account; seller payouts are not implemented. Not connected to any main OMNIBIZ app.
 
 Do not take real money with this version.
 
-Next task: native bundles (tables, price rules, profit check, order support).
+Bundles (API only, under `/api/v1/bundles`): multi-product bundles with moderation, quantity discounts, free gifts over a spending threshold, and a profit check. Bundles and gifts cover digital products only, so there is no stock count.
+
+Next task: mobile storefront and product page.

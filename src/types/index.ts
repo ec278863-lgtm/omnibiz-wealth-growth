@@ -138,6 +138,7 @@ export interface OrderItem {
   priceMinor: number;
   currency: CurrencyCode;
   quantity: number;
+  isGift?: boolean;
   platformCommissionBps: number;
   platformFeeMinor: number;
   sellerNetMinor: number;

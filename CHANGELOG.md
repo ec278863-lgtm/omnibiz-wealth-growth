@@ -28,3 +28,8 @@
 ## 0.1.1 - 2026-12-27
 - Fixed: paid orders failed in the ledger; unsigned mock webhooks could mark orders paid; no amount check on webhooks; sellers could attach others' files; unapproved products were public; download tokens never expired; ledger writes were outside the order transaction; invalid Paystack reference format; wrong seller earnings totals.
 - Added: break-even calculator, database migration 002, integration tests, GitHub Actions workflow.
+
+## 0.2.0 - 2026-12-27
+- Added: bundles with gift items, quantity discounts, spend-threshold free gifts, bundle profit check, migration 003, tests.
+- Changed: checkout accepts `bundleId` or `productId`; orders can have several items.
+- Fixed: the processing fee would have been recorded once per order line.

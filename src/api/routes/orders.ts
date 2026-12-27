@@ -8,7 +8,8 @@ import * as ledgerService from '../../services/ledger/ledgerService';
 const router = Router();
 
 const checkoutSchema = z.object({
-  productId: z.string().uuid(),
+  productId: z.string().uuid().optional(),
+  bundleId: z.string().uuid().optional(),
   quantity: z.number().int().min(1).max(10).optional(),
   referralCode: z.string().optional(),
   affiliateCode: z.string().optional(),
@@ -16,7 +17,8 @@ const checkoutSchema = z.object({
   buyerName: z.string().optional(),
   callbackUrl: z.string().url(),
   preferredProvider: z.enum(['paystack', 'flutterwave', 'stripe', 'mock']).optional(),
-});
+}).refine((v) => Boolean(v.productId) !== Boolean(v.bundleId), { message: 'Send productId or bundleId, not both' })
+  .refine((v) => !v.bundleId || !v.quantity || v.quantity === 1, { message: 'Bundles have a quantity of 1' });
 
 router.post('/checkout', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
   try {

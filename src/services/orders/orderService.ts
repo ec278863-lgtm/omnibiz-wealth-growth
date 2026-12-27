@@ -4,6 +4,8 @@ import { Order, OrderItem, AuthContext, OrderStatus } from '../../types';
 import { config } from '../../config';
 import { calculateCommission, validateMinPrice } from '../../utils/money';
 import { getProductById } from '../products/productService';
+import { getBundle, getTiers, listGifts } from '../bundles/bundleService';
+import { allocate, tierUnitPrice } from '../bundles/pricing';
 import { getPaymentAdapter } from '../../adapters/payments';
 import { recordSale } from '../ledger/ledgerService';
 import { createEntitlement } from '../delivery/deliveryService';
@@ -31,7 +33,8 @@ function rowToOrder(row: any): Order {
 }
 
 export interface CreateOrderInput {
-  productId: string;
+  productId?: string;
+  bundleId?: string;
   quantity?: number;
   referralCode?: string;
   affiliateCode?: string;
@@ -41,30 +44,64 @@ export interface CreateOrderInput {
   preferredProvider?: string;
 }
 
+interface Line { productId: string; title: string; unitMinor: number; quantity: number; isGift: boolean }
+
+/** Works out the order lines on the server. Client prices are never used. */
+async function buildLines(buyerId: string, input: CreateOrderInput) {
+  let sellerId: string, currency: string, lines: Line[];
+
+  if (input.bundleId) {
+    const bundle = await getBundle(input.bundleId);
+    if (!bundle.available) throw new Error('Bundle is not available for purchase');
+    ({ sellerId, currency } = bundle);
+    const paid = bundle.items.filter((i) => !i.isGift);
+    const parts = allocate(bundle.priceMinor, paid.map((i) => i.listPriceMinor));
+    lines = bundle.items.map((i) => ({
+      productId: i.productId, title: i.title, quantity: 1, isGift: i.isGift,
+      unitMinor: i.isGift ? 0 : parts[paid.indexOf(i)],
+    }));
+  } else {
+    const product = await getProductById(input.productId!);
+    if (!product) throw new Error('Product not found');
+    if (product.status !== 'approved') throw new Error('Product is not available for purchase');
+    const quantity = input.quantity ?? 1;
+    if (quantity < 1 || quantity > 10) throw new Error('Invalid quantity');
+    ({ sellerId, currency } = product);
+    const unitMinor = tierUnitPrice(product.priceMinor, quantity, await getTiers(product.id));
+    validateMinPrice(unitMinor, currency, config.commission);
+    lines = [{ productId: product.id, title: product.title, quantity, unitMinor, isGift: false }];
+  }
+
+  if (sellerId === buyerId) throw new Error('Cannot purchase your own product');
+  const subtotal = lines.reduce((a, l) => a + l.unitMinor * l.quantity, 0);
+
+  for (const offer of await listGifts(sellerId)) {
+    if (offer.currency === currency && subtotal >= offer.thresholdMinor &&
+        !lines.some((l) => l.productId === offer.giftProductId)) {
+      lines.push({ productId: offer.giftProductId, title: offer.title, quantity: 1, unitMinor: 0, isGift: true });
+    }
+  }
+  return { sellerId, currency, lines, subtotal };
+}
+
 export async function createOrderAndInitiatePayment(
   auth: AuthContext,
   input: CreateOrderInput
-): Promise<{ order: Order; item: OrderItem; paymentId: string; authorizationUrl?: string }> {
-  const product = await getProductById(input.productId);
-  if (!product) throw new Error('Product not found');
-  if (product.status !== 'approved') throw new Error('Product is not available for purchase');
-  if (product.sellerId === auth.userId) throw new Error('Cannot purchase your own product');
+): Promise<{ order: Order; item: OrderItem; items: OrderItem[]; paymentId: string; authorizationUrl?: string }> {
+  const { sellerId, currency, lines, subtotal: priceMinor } = await buildLines(auth.userId, input);
+  const orderId = uuidv4();
+  const bps = config.commission.platformCommissionBps;
+  const items: OrderItem[] = lines.map((l) => ({
+    id: uuidv4(), orderId, sellerId, currency, productId: l.productId, title: l.title,
+    priceMinor: l.unitMinor, quantity: l.quantity, isGift: l.isGift, platformCommissionBps: bps,
+    ...calculateCommission(l.unitMinor * l.quantity, bps),
+  }));
+  const platformFeeMinor = items.reduce((a, i) => a + i.platformFeeMinor, 0);
+  const sellerNetMinor = items.reduce((a, i) => a + i.sellerNetMinor, 0);
 
-  validateMinPrice(product.priceMinor, product.currency, config.commission);
-
-  const qty = input.quantity ?? 1;
-  if (qty < 1 || qty > 10) throw new Error('Invalid quantity');
-
-  const priceMinor = product.priceMinor * qty;
-  const { platformFeeMinor, sellerNetMinor } = calculateCommission(
-    priceMinor,
-    config.commission.platformCommissionBps
-  );
   const processingFeeBps = config.commission.processingFeeBpsByProvider['mock'] || 0;
   const processingFeeMinor = Math.round((priceMinor * processingFeeBps) / 10000); // illustrative
 
-  const orderId = uuidv4();
-  const itemId = uuidv4();
   const paymentId = uuidv4();
   // Paystack references allow only letters, digits, '-', '.' and '='
   const idempotencyKey = `ord-${orderId}`;
@@ -74,12 +111,12 @@ export async function createOrderAndInitiatePayment(
     const orderRes = await client.query(
       `INSERT INTO orders (
         id, buyer_id, status, currency, subtotal_minor, platform_fee_minor,
-        processing_fee_minor, total_minor, seller_net_minor, referral_code, affiliate_code
-      ) VALUES ($1,$2,'awaiting_payment',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        processing_fee_minor, total_minor, seller_net_minor, referral_code, affiliate_code, bundle_id
+      ) VALUES ($1,$2,'awaiting_payment',$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
       [
         orderId,
         auth.userId,
-        product.currency,
+        currency,
         priceMinor,
         platformFeeMinor,
         processingFeeMinor,
@@ -87,34 +124,26 @@ export async function createOrderAndInitiatePayment(
         sellerNetMinor,
         input.referralCode || null,
         input.affiliateCode || null,
+        input.bundleId || null,
       ]
     );
 
-    await client.query(
-      `INSERT INTO order_items (
-        id, order_id, product_id, seller_id, title, price_minor, currency,
-        quantity, platform_commission_bps, platform_fee_minor, seller_net_minor
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [
-        itemId,
-        orderId,
-        product.id,
-        product.sellerId,
-        product.title,
-        product.priceMinor,
-        product.currency,
-        qty,
-        config.commission.platformCommissionBps,
-        platformFeeMinor,
-        sellerNetMinor,
-      ]
-    );
+    for (const i of items) {
+      await client.query(
+        `INSERT INTO order_items (
+          id, order_id, product_id, seller_id, title, price_minor, currency,
+          quantity, platform_commission_bps, platform_fee_minor, seller_net_minor, is_gift
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [i.id, orderId, i.productId, sellerId, i.title, i.priceMinor, currency,
+          i.quantity, bps, i.platformFeeMinor, i.sellerNetMinor, i.isGift]
+      );
+    }
 
     await client.query(
       `INSERT INTO payments (
         id, order_id, provider, status, amount_minor, currency, idempotency_key
       ) VALUES ($1,$2,$3,'initiated',$4,$5,$6)`,
-      [paymentId, orderId, adapter.name, priceMinor, product.currency, idempotencyKey]
+      [paymentId, orderId, adapter.name, priceMinor, currency, idempotencyKey]
     );
 
     return rowToOrder(orderRes.rows[0]);
@@ -123,7 +152,7 @@ export async function createOrderAndInitiatePayment(
   const init = await adapter.initiatePayment({
     orderId,
     amountMinor: priceMinor,
-    currency: product.currency,
+    currency,
     email: input.buyerEmail,
     customerName: input.buyerName,
     callbackUrl: input.callbackUrl,
@@ -144,22 +173,8 @@ export async function createOrderAndInitiatePayment(
     );
   }
 
-  const item: OrderItem = {
-    id: itemId,
-    orderId,
-    productId: product.id,
-    sellerId: product.sellerId,
-    title: product.title,
-    priceMinor: product.priceMinor,
-    currency: product.currency,
-    quantity: qty,
-    platformCommissionBps: config.commission.platformCommissionBps,
-    platformFeeMinor,
-    sellerNetMinor,
-  };
-
   logger.info('Order created', { orderId, paymentId, provider: adapter.name });
-  return { order, item, paymentId, authorizationUrl: init.authorizationUrl };
+  return { order, item: items[0], items, paymentId, authorizationUrl: init.authorizationUrl };
 }
 
 export async function getOrderById(id: string): Promise<Order | null> {
@@ -208,7 +223,7 @@ export async function markOrderPaid(
     const items = await client.query('SELECT * FROM order_items WHERE order_id = $1', [orderId]);
     const order = orderRes.rows[0];
 
-    for (const item of items.rows) {
+    for (const [index, item] of items.rows.entries()) {
       await recordSale({
         orderId,
         paymentId,
@@ -216,7 +231,7 @@ export async function markOrderPaid(
         productId: item.product_id,
         grossMinor: item.price_minor * item.quantity,
         platformFeeMinor: item.platform_fee_minor,
-        processingFeeMinor: order.processing_fee_minor,
+        processingFeeMinor: index === 0 ? order.processing_fee_minor : 0,
         sellerNetMinor: item.seller_net_minor,
         currency: item.currency,
         reference: providerReference,
