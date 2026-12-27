@@ -1,3 +1,4 @@
+import { config } from '../../config';
 import { Router } from 'express';
 import { z } from 'zod';
 import { authMiddleware, AuthenticatedRequest, seller } from '../middleware/auth';
@@ -15,7 +16,10 @@ const checkoutSchema = z.object({
   affiliateCode: z.string().optional(),
   buyerEmail: z.string().email(),
   buyerName: z.string().optional(),
-  callbackUrl: z.string().url(),
+  callbackUrl: z.string().url().refine(
+    // Once deployed, the payment page may only send buyers back to this site.
+    (url) => !config.publicUrl || config.isLocal || new URL(url).origin === config.publicUrl,
+    'callbackUrl must be on this site'),
   preferredProvider: z.enum(['paystack', 'flutterwave', 'stripe', 'mock']).optional(),
 }).refine((v) => Boolean(v.productId) !== Boolean(v.bundleId), { message: 'Send productId or bundleId, not both' })
   .refine((v) => !v.bundleId || !v.quantity || v.quantity === 1, { message: 'Bundles have a quantity of 1' });

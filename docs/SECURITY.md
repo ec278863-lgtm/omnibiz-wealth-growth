@@ -1,4 +1,4 @@
-# Security (v0.6.0)
+# Security (v0.7.0)
 
 Internal review by the developer assistant on 27 December 2026. It is **not** an independent audit.
 Payments are test mode only and nothing is deployed.
@@ -14,25 +14,31 @@ Payments are test mode only and nothing is deployed.
 - Database and internal error details are not sent to callers
 - `npm audit` runs in CI
 
-## Before any deployment
-- Run with `NODE_ENV=production` or add a proper staging mode. `development` turns on demo sign-in,
-  self-service test payment and cookies without the `Secure` flag.
-- Set `TRUST_PROXY` to match the host, or all visitors share one rate limit.
-- Set `DATABASE_URL`; use HTTPS only.
+## Added in 0.7.0
+- Staging mode behind a site password, with required settings and no demo or fake payments
+- Server-side confirmation with Paystack before granting access; correct SHA512 signatures
+- Refund, dispute and chargeback handling; 365-day access
+- Password-change guesses count toward the account lock
+- Once deployed, the payment page can only return buyers to this site
 
-## Known risks, not fixed
+## Open risks
 | Risk | Note |
 |---|---|
-| No virus scanning | Manual review is not antivirus. PDF scripts inside compressed objects and content nested inside files are not seen. |
-| No refund or chargeback handling | A refund at the provider does not remove download access. |
-| Email not verified; no 2FA or email reset | Registration reveals whether an email is taken. |
-| Anyone can lock an account for 15 minutes | Trade-off of locking after 5 wrong passwords. |
-| Rate and upload limits are held in memory | Per server instance, reset on restart. |
+| **No virus scanning** | Manual review is not antivirus. Compressed PDF objects and nested content are not inspected. |
+| **No email verification** | Also no email password reset. Registration reveals whether an email is taken. |
+| **No two-step sign-in** | |
+| **Paystack not verified** | Built from the documentation; tests simulate Paystack's replies. |
+| **R2 not verified** | No real bucket has been used. Privacy depends on the bucket and token settings. |
+| **Hosting not verified** | Proxy depth, HTTPS, logs and database access need checking on the real host. |
+| **No penetration test** | An independent one is required. |
+| Shared staging password | One password for all testers; change it when someone leaves. |
+| Staging and production separation | Names are checked by the app; the providers' permissions must enforce it. |
+| Account lockout | Anyone can lock an account for 15 minutes with 5 wrong passwords. |
+| Limits held in memory | Per instance, reset on restart. |
 | Cover images are outside links | Can change after approval and show the host the visitor's address. |
 | Suspending a product keeps earlier buyers' access | Reject the file to stop downloads. |
-| Payment messages are stored whole | They contain buyer details; no retention rule yet. |
-| Payment `callbackUrl` is not restricted | Buyer chooses it for their own order. |
-| Uploads held in memory | Capped at 2 per seller and 6 in total. |
+| Issued links | Stay usable for up to 60 seconds after a refund. |
+| Payment messages stored whole | Contain buyer details; no retention rule yet. |
 
 ## For an independent reviewer
 1. Sign-in, session and recovery design (`services/auth`, `api/middleware/auth.ts`)

@@ -67,17 +67,23 @@ export async function register(email: string, password: string, seller: boolean)
   }
 }
 
-export async function login(email: string, password: string): Promise<User> {
-  // The attempt is counted before the password is checked, in one statement,
-  // so guesses sent at the same moment cannot slip past the lock.
-  const res = await query(
+/**
+ * Counts a password attempt before the password is checked, in one statement, so guesses
+ * sent at the same moment cannot slip past the lock. Returns no row while locked.
+ */
+function countAttempt(who: 'lower(email) = lower($1)' | 'id = $1', value: string) {
+  return query(
     `UPDATE users SET
        failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
        locked_until = CASE WHEN failed_logins + 1 >= $2 THEN NOW() + make_interval(mins => $3) END
-     WHERE lower(email) = lower($1) AND NOT is_demo AND (locked_until IS NULL OR locked_until <= NOW())
+     WHERE ${who} AND NOT is_demo AND (locked_until IS NULL OR locked_until <= NOW())
      RETURNING *`,
-    [email, MAX_FAILURES, LOCK_MINUTES]
+    [value, MAX_FAILURES, LOCK_MINUTES]
   );
+}
+
+export async function login(email: string, password: string): Promise<User> {
+  const res = await countAttempt('lower(email) = lower($1)', email);
   const row = res.rows[0];
   const ok = await verifyPassword(password, row?.password_hash ?? (await dummyHash));
   if (!row) {
@@ -115,10 +121,14 @@ export async function recover(email: string, code: string, newPassword: string) 
 }
 
 export async function changePassword(userId: string, current: string, next: string) {
-  const res = await query('SELECT password_hash FROM users WHERE id = $1 AND NOT is_demo', [userId]);
-  if (!res.rows[0] || !(await verifyPassword(current, res.rows[0].password_hash))) {
-    throw fail(403, 'Current password is wrong');
+  // Guesses here count toward the same lock as guesses at sign-in.
+  const res = await countAttempt('id = $1', userId);
+  if (!res.rows[0]) {
+    const locked = await query('SELECT 1 FROM users WHERE id = $1 AND NOT is_demo AND locked_until > NOW()', [userId]);
+    if (locked.rowCount) throw fail(429, 'Too many wrong passwords. Try again later or use a recovery code.');
+    throw fail(403, 'Current password is wrong'); // demo accounts have no password
   }
+  if (!(await verifyPassword(current, res.rows[0].password_hash))) throw fail(403, 'Current password is wrong');
   return withTransaction(async (client) => ({ recoveryCodes: await replacePassword(client, userId, next) }));
 }
 

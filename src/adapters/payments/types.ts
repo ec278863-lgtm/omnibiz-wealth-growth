@@ -28,7 +28,15 @@ export interface InitiatePaymentResponse {
   raw?: Record<string, unknown>;
 }
 
+export type PaymentEventKind =
+  'paid' | 'refund_pending' | 'refunded' | 'refund_failed' | 'dispute_opened' | 'dispute_resolved' | 'other';
+
+export interface ProviderTransaction { status: string; reference: string; amountMinor?: number; currency?: string }
+
 export interface WebhookVerificationResult {
+  kind?: PaymentEventKind;
+  refundMinor?: number;
+  resolution?: string;
   valid: boolean;
   eventId: string;
   eventType: string;
@@ -61,5 +69,7 @@ export interface PaymentAdapter {
   initiatePayment(req: InitiatePaymentRequest): Promise<InitiatePaymentResponse>;
   verifyWebhook(headers: Record<string, string | string[] | undefined>, rawBody: string | Buffer): Promise<WebhookVerificationResult>;
   refund(req: RefundRequest): Promise<RefundResponse>;
+  /** Asks the provider directly. When present, no order is paid without it. */
+  verifyTransaction?(reference: string): Promise<ProviderTransaction>;
   getTransactionStatus?(providerReference: string): Promise<{ status: PaymentStatus; raw?: unknown }>;
 }

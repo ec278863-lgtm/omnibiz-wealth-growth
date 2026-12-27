@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import dotenv from 'dotenv';
 import { CommissionConfig } from '../types';
+import { deploymentProblems, environmentName } from './environment';
 
 dotenv.config();
 
@@ -31,7 +32,12 @@ function boolEnv(key: string, fallback: boolean): boolean {
 }
 
 // Unset NODE_ENV counts as production, so unsafe defaults are never on by accident.
-const isLocal = ['development', 'test'].includes(process.env.NODE_ENV ?? '');
+const environment = environmentName(process.env.NODE_ENV);
+const isLocal = environment === 'development' || environment === 'test';
+if (environment === 'staging') {
+  const problems = deploymentProblems(process.env, 'staging');
+  if (problems.length) throw new Error(`Staging cannot start:\n- ${problems.join('\n- ')}`);
+}
 
 const weak = (v: string) => v.length < 32 || v.startsWith('change-me');
 
@@ -48,6 +54,13 @@ function mainAppSecret(): string {
   return v;
 }
 
+/** How long buyers may download. It can be lengthened, never made shorter than a year. */
+function accessDays(): number {
+  const days = intEnv('DOWNLOAD_ACCESS_DAYS', 365);
+  if (days < 365 || days > 3650) throw new Error('DOWNLOAD_ACCESS_DAYS must be between 365 and 3650');
+  return days;
+}
+
 export const config = {
   allowMockPayments: isLocal && boolEnv('ALLOW_MOCK_PAYMENTS', false),
   isLocal,
@@ -59,7 +72,9 @@ export const config = {
     attemptsPerWindow: intEnv('AUTH_ATTEMPTS_PER_15_MIN', 10),
   },
 
-  env: optionalEnv('NODE_ENV', 'development'),
+  env: environment as string,
+  publicUrl: optionalEnv('PUBLIC_URL').replace(/\/$/, ''),
+  stagingPassword: environment === 'staging' ? optionalEnv('STAGING_ACCESS_PASSWORD') : '',
   port: intEnv('PORT', 3100),
   logLevel: optionalEnv('LOG_LEVEL', 'info'),
 
@@ -141,6 +156,7 @@ export const config = {
   download: {
     tokenSecret: privateSecret('DOWNLOAD_TOKEN_SECRET'),
     tokenTtlSeconds: intEnv('DOWNLOAD_TOKEN_TTL_SECONDS', 3600),
+    accessDays: accessDays(),
     defaultLimit: intEnv('DEFAULT_DOWNLOAD_LIMIT', 5),
   },
 

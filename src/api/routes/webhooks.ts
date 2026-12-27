@@ -3,6 +3,7 @@ import { query } from '../../db/client';
 import { getPaymentAdapter } from '../../adapters/payments';
 import { config } from '../../config';
 import { markOrderPaid } from '../../services/orders/orderService';
+import { applyPaymentEvent } from '../../services/orders/paymentEvents';
 import { logger } from '../../utils/logger';
 
 const router = Router();
@@ -51,32 +52,42 @@ router.post('/:provider', async (req: Request, res: Response) => {
       [provider, verification.eventId, verification.eventType, JSON.stringify(verification.payload)]
     );
 
-    if (verification.status === 'success' && verification.providerReference) {
+    let outcome = 'ok';
+    const kind = verification.kind ?? 'other';
+    const reference = verification.providerReference;
+    if (kind !== 'other' && reference) {
       // Find payment by provider reference
       const pay = await query(
         `SELECT id, order_id, amount_minor, currency FROM payments
          WHERE (provider_reference = $1 OR idempotency_key = $1) AND provider = $2`,
-        [verification.providerReference, adapter.name]
+        [reference, adapter.name]
       );
       const p = pay.rows[0];
-      if (p && (p.amount_minor !== verification.amountMinor || p.currency !== verification.currency)) {
-        logger.warn('Webhook amount or currency mismatch', { ref: verification.providerReference });
-        await query(
-          `UPDATE webhook_events SET processing_error = 'amount_or_currency_mismatch'
-           WHERE provider = $1 AND event_id = $2`,
-          [provider, verification.eventId]
-        );
-        return res.status(200).json({ status: 'rejected_mismatch' });
-      }
-      if (p) {
-        await markOrderPaid(
-          pay.rows[0].order_id,
-          pay.rows[0].id,
-          verification.providerReference,
-          verification.eventId
-        );
+      // Left unprocessed, so that a later delivery of the same message is looked at again.
+      const reject = async (why: string) => {
+        logger.warn('Webhook not applied', { reference, why });
+        await query('UPDATE webhook_events SET processing_error = $3 WHERE provider = $1 AND event_id = $2',
+          [provider, verification.eventId, why]);
+        res.status(200).json({ status: why });
+      };
+      if (!p) return await reject('unknown_reference');
+
+      if (kind === 'paid') {
+        const matches = (amount?: number, currency?: string) => amount === p.amount_minor && currency === p.currency;
+        if (!matches(verification.amountMinor, verification.currency)) return await reject('rejected_mismatch');
+        if (adapter.verifyTransaction) {
+          // A signed message is not enough: ask the provider what really happened.
+          const t = await adapter.verifyTransaction(reference);
+          if (t.status !== 'success' || t.reference !== reference || !matches(t.amountMinor, t.currency)) {
+            return await reject('not_confirmed');
+          }
+        }
+        await markOrderPaid(p.order_id, p.id, reference, verification.eventId);
       } else {
-        logger.warn('Payment not found for webhook', { ref: verification.providerReference });
+        outcome = await applyPaymentEvent(p.order_id, p.id, {
+          kind, key: verification.eventId, reference, amountMinor: verification.refundMinor,
+          currency: verification.currency, resolution: verification.resolution,
+        });
       }
     }
 
@@ -86,13 +97,9 @@ router.post('/:provider', async (req: Request, res: Response) => {
       [provider, verification.eventId]
     );
 
-    res.status(200).json({ status: 'ok' });
+    res.status(200).json({ status: outcome });
   } catch (err: any) {
     logger.error('Webhook processing error', { error: err.message, provider });
-    await query(
-      `UPDATE webhook_events SET processing_error = $1 WHERE provider = $2 AND event_id = $3`,
-      [err.message, provider, (req.body as any)?.event_id || 'unknown']
-    ).catch(() => {});
     res.status(500).json({ error: 'Processing failed' });
   }
 });

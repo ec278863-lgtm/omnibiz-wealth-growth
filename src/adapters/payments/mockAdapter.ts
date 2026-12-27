@@ -10,6 +10,7 @@ import {
 import { PaymentStatus } from '../../types';
 import { config } from '../../config';
 import { sha256 } from '../../utils/crypto';
+import { eventKind, minorUnits, referenceOf } from './events';
 
 export class MockPaymentAdapter implements PaymentAdapter {
   readonly name = 'mock' as const;
@@ -55,8 +56,11 @@ export class MockPaymentAdapter implements PaymentAdapter {
       valid: true,
       eventId,
       eventType,
-      providerReference: (data.reference as string) || (data.provider_reference as string),
+      providerReference: referenceOf(data),
       status,
+      kind: status === 'failed' && eventKind(eventType) === 'paid' ? 'other' : eventKind(eventType),
+      refundMinor: minorUnits(data.refund_amount ?? data.amount_minor),
+      resolution: typeof data.resolution === 'string' ? data.resolution : undefined,
       amountMinor: data.amount_minor as number | undefined,
       currency: data.currency as string | undefined,
       payload,

@@ -1,4 +1,7 @@
 import path from 'path';
+import { deploymentProblems } from './config/environment';
+import { stagingGate } from './api/middleware/stagingGate';
+import { getStorage } from './adapters/storage';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -16,8 +19,11 @@ import ordersRouter from './api/routes/orders';
 import webhooksRouter from './api/routes/webhooks';
 import { listAvailableAdapters } from './adapters/payments';
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const app = express();
+app.set('trust proxy', config.trustProxy);
+// Outside development, Express must never add error details of its own.
+if (!config.isLocal) app.set('env', 'production');
 
 app.use(helmet({
   contentSecurityPolicy: {
@@ -28,9 +34,9 @@ app.use(helmet({
     },
   },
 }));
+if (config.stagingPassword) app.use(stagingGate(config.stagingPassword));
 // The web app is served before the API rate limit so page files never use it up.
 app.use(express.static(path.join(__dirname, '..', 'public')));
-app.set('trust proxy', config.trustProxy);
 // The web app is same-origin. Other websites get no access unless listed.
 app.use(cors({ origin: config.corsOrigins, credentials: true }));
 app.use(rateLimit({
@@ -52,6 +58,7 @@ app.get('/health', (_req, res) => {
     status: 'ok',
     module: 'omnibiz-wealth-growth',
     version: VERSION,
+    environment: config.env,
     payments: listAvailableAdapters(),
   });
 });
@@ -69,6 +76,11 @@ app.use('/api/v1/orders', ordersRouter);
 app.use(errorHandler);
 
 if (require.main === module) {
+  if (config.env === 'production') {
+    const problems = deploymentProblems(process.env, 'production');
+    if (problems.length) throw new Error(`Production cannot start:\n- ${problems.join('\n- ')}`);
+  }
+  getStorage(); // a wrong storage setting stops the start, not the first upload
   app.listen(config.port, () => {
     logger.info(`OMNIBIZ Wealth & Growth v${VERSION} listening on :${config.port}`);
   });

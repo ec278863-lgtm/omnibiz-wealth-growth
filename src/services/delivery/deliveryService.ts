@@ -35,17 +35,29 @@ export async function createEntitlement(
   client?: PoolClient
 ): Promise<DownloadEntitlement> {
   const id = uuidv4();
-  const expiresAt = new Date(Date.now() + config.download.tokenTtlSeconds * 1000 * 24); // longer for entitlement
   const q = client ? client.query.bind(client) : query;
 
   const result = await q(
     `INSERT INTO download_entitlements (
       id, order_id, order_item_id, product_id, buyer_id, download_limit, expires_at, file_id
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [id, params.orderId, params.orderItemId, params.productId, params.buyerId, params.downloadLimit, expiresAt, params.fileId ?? null]
+    ) SELECT $1,$2,$3,$4,$5,$6,
+         o.paid_at + make_interval(hours => $7 * 24), $8  -- hours, so clock changes cannot shift it
+       FROM orders o WHERE o.id = $2 AND o.paid_at IS NOT NULL RETURNING *`,
+    [id, params.orderId, params.orderItemId, params.productId, params.buyerId, params.downloadLimit, config.download.accessDays, params.fileId ?? null]
   );
+  if (!result.rows[0]) throw new Error('Cannot grant access before payment');
   return rowToEntitlement(result.rows[0]);
 }
+
+/**
+ * Everything that must still be true, at the moment of download, about entitlement e and order o.
+ */
+const STILL_ALLOWED = `
+  o.id = e.order_id AND o.buyer_id = e.buyer_id AND o.status IN ('paid','fulfilled') AND o.paid_at IS NOT NULL
+  AND NOT o.refund_pending AND o.disputed_at IS NULL
+  AND e.revoked_at IS NULL AND e.expires_at > NOW() AND e.expires_at < 'infinity'
+  AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status = 'success')
+  AND EXISTS (SELECT 1 FROM order_items i WHERE i.id = e.order_item_id AND i.order_id = o.id AND i.product_id = e.product_id)`;
 
 /**
  * Issue a short-lived download token. Returns token string (not stored in plain text).
@@ -66,7 +78,6 @@ export async function issueDownloadToken(
   if (row.download_count >= row.download_limit) {
     throw new Error('Download limit reached');
   }
-
   const token = randomToken(24);
   const tokenHash = sha256(token);
   const tokenExpires = new Date(Date.now() + config.download.tokenTtlSeconds * 1000);
@@ -96,10 +107,9 @@ export async function redeemDownloadToken(
     `UPDATE download_entitlements e
      SET download_count = e.download_count + 1, token_hash = NULL, token_expires_at = NULL
      FROM product_files f, orders o
-     WHERE f.id = e.file_id AND o.id = e.order_id AND e.token_hash = $1 AND e.buyer_id = $2
-       AND e.token_expires_at > NOW() AND e.expires_at > NOW() AND e.revoked_at IS NULL
-       AND e.download_count < e.download_limit
-       AND f.status IN ('approved','replaced') AND o.status IN ('paid','fulfilled')
+     WHERE f.id = e.file_id AND f.product_id = e.product_id AND f.status IN ('approved','replaced')
+       AND e.token_hash = $1 AND e.buyer_id = $2 AND e.token_expires_at > NOW()
+       AND e.download_count < e.download_limit AND ${STILL_ALLOWED}
      RETURNING e.id, e.product_id, f.storage_key, f.original_name`,
     [sha256(token), buyerId]
   );

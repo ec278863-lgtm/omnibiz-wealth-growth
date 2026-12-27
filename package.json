@@ -1,12 +1,14 @@
 {
   "name": "@omnibiz/wealth-growth",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "OMNIBIZ Wealth & Growth Module — Standalone digital products marketplace, payments, ledger, referrals, moderation and secure delivery",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/copy-schema.js",
     "start": "node dist/index.js",
+    "start:migrated": "node dist/db/migrate.js && node dist/index.js",
+    "migrate:built": "node dist/db/migrate.js",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "migrate": "ts-node src/db/migrate.ts",
     "migrate:down": "ts-node src/db/migrate.ts --down",

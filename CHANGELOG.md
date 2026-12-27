@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0 — 2026-12-27 (staging preparation)
+
+### Changed
+- Buyers keep download access for 365 days from payment (was 24 hours); migration 008 repairs earlier purchases
+- A refund (full or partial) or chargeback revokes access; refunds under way and disputes hold it
+- `NODE_ENV` accepts only four values
+
+### Added
+- Staging mode: site password, required settings, no demo or fake payments, STAGING banner
+- Compensating ledger entries for refunds and chargebacks; `start:migrated` and `migrate:built` scripts
+
+### Fixed
+- Paystack signatures were checked with SHA256; Paystack uses SHA512, so every real message would have been refused
+- Success messages are now confirmed with Paystack before access is granted
+- Separate Paystack refunds could be mistaken for duplicates
+- Running ledger balances could be wrong when sales happened together
+- Password-change guesses did not count toward the account lock
+- The built app could not run migrations (database files were not copied)
+- Processing fee estimate now uses whole-number arithmetic
+
 ## 0.6.0 — 2026-12-27 (security pass)
 
 ### Fixed

@@ -89,6 +89,16 @@ export async function postEntry(input: PostEntryInput, client?: PoolClient): Pro
 }
 
 /**
+ * Makes sales and refunds for the same accounts wait their turn, so running balances stay
+ * right. Always platform first, then seller, to avoid deadlocks.
+ */
+async function lockAccounts(client: PoolClient, sellerId: string, currency: string) {
+  for (const account of [PLATFORM_ACCOUNT_ID, sellerId]) {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`ledger:${account}:${currency}`]);
+  }
+}
+
+/**
  * Record a successful sale: platform commission, seller net, optional processing fee.
  * All in one transaction for atomicity.
  */
@@ -106,6 +116,7 @@ export async function recordSale(params: {
 }, existing?: PoolClient): Promise<LedgerEntry[]> {
   const run = async (client: PoolClient) => {
     const entries: LedgerEntry[] = [];
+    await lockAccounts(client, params.sellerId, params.currency);
 
     // Platform receives commission
     if (params.platformFeeMinor > 0) {
@@ -172,46 +183,42 @@ export async function recordSale(params: {
   return existing ? run(existing) : withTransaction(run);
 }
 
+/** Adds entries that cancel part or all of a sale. Earlier entries are never changed. */
 export async function recordRefund(params: {
   orderId: string;
   paymentId: string;
   sellerId: string;
-  amountMinor: number;
+  amountMinor: number; // taken back from the seller
   platformFeeReversalMinor: number;
   currency: string;
   reference: string;
-}): Promise<LedgerEntry[]> {
-  return withTransaction(async (client) => {
+  kind?: 'refund' | 'chargeback';
+}, existing?: PoolClient): Promise<LedgerEntry[]> {
+  const run = async (client: PoolClient) => {
+    await lockAccounts(client, params.sellerId, params.currency);
+    const kind = params.kind ?? 'refund';
+    const common = {
+      currency: params.currency, orderId: params.orderId, paymentId: params.paymentId, reference: params.reference,
+    };
     const entries: LedgerEntry[] = [];
-
+    // The buyer's money going back, against the gross sale recorded on the platform side.
     entries.push(await postEntry({
-      accountId: params.sellerId,
-      accountType: 'seller',
-      entryType: 'refund',
-      amountMinor: -params.amountMinor,
-      currency: params.currency,
-      orderId: params.orderId,
-      paymentId: params.paymentId,
-      reference: params.reference,
-      description: 'Refund deduction',
+      ...common, accountId: PLATFORM_ACCOUNT_ID, accountType: 'platform', entryType: kind,
+      amountMinor: -(params.amountMinor + params.platformFeeReversalMinor), description: `Gross ${kind}`,
     }, client));
-
     if (params.platformFeeReversalMinor > 0) {
       entries.push(await postEntry({
-        accountId: PLATFORM_ACCOUNT_ID,
-        accountType: 'platform',
-        entryType: 'refund_commission_reversal',
-        amountMinor: -params.platformFeeReversalMinor,
-        currency: params.currency,
-        orderId: params.orderId,
-        paymentId: params.paymentId,
-        reference: params.reference,
-        description: 'Commission reversal on refund',
+        ...common, accountId: PLATFORM_ACCOUNT_ID, accountType: 'platform', entryType: 'refund_commission_reversal',
+        amountMinor: -params.platformFeeReversalMinor, description: `Commission reversal on ${kind}`,
       }, client));
     }
-
+    entries.push(await postEntry({
+      ...common, accountId: params.sellerId, accountType: 'seller', entryType: kind,
+      amountMinor: -params.amountMinor, description: `${kind === 'refund' ? 'Refund' : 'Chargeback'} deduction`,
+    }, client));
     return entries;
-  });
+  };
+  return existing ? run(existing) : withTransaction(run);
 }
 
 export async function getAccountBalance(
@@ -257,7 +264,7 @@ export async function getSellerEarningsSummary(sellerId: string, currency?: stri
     const t = Number(row.total);
     byCurrency[row.currency] = (byCurrency[row.currency] || 0) + t;
     net += t;
-    if (row.entry_type === 'refund') refunds += Math.abs(t);
+    if (row.entry_type === 'refund' || row.entry_type === 'chargeback') refunds += Math.abs(t);
     if (row.entry_type === 'referral_reward' || row.entry_type === 'affiliate_commission') referrals += t;
   }
 

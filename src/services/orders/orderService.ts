@@ -2,7 +2,7 @@ import { randomUUID as uuidv4 } from 'crypto';
 import { query, withTransaction } from '../../db/client';
 import { Order, OrderItem, AuthContext, OrderStatus } from '../../types';
 import { config } from '../../config';
-import { calculateCommission, validateMinPrice } from '../../utils/money';
+import { calculateCommission, multiplyBps, validateMinPrice } from '../../utils/money';
 import { getProductById } from '../products/productService';
 import { getBundle, getTiers, listGifts } from '../bundles/bundleService';
 import { allocate, tierUnitPrice } from '../bundles/pricing';
@@ -105,7 +105,7 @@ export async function createOrderAndInitiatePayment(
   const sellerNetMinor = items.reduce((a, i) => a + i.sellerNetMinor, 0);
 
   const processingFeeBps = config.commission.processingFeeBpsByProvider['mock'] || 0;
-  const processingFeeMinor = Math.round((priceMinor * processingFeeBps) / 10000); // illustrative
+  const processingFeeMinor = multiplyBps(priceMinor, processingFeeBps); // illustrative
 
   const paymentId = uuidv4();
   // Paystack references allow only letters, digits, '-', '.' and '='

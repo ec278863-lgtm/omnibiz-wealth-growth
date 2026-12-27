@@ -401,7 +401,10 @@
       return Promise.all(r.entitlements.map(function (e) {
         return api('products/' + e.productId).then(function (p) { return p.title; }, function () { return 'Product no longer listed'; })
           .then(function (title) {
-            var note = h('p', { class: 'muted' }, (e.downloadLimit - e.downloadCount) + ' downloads left');
+            var until = new Date(e.expiresAt);
+            var note = h('p', { class: 'muted' }, e.revokedAt ? 'Access was withdrawn'
+              : until < new Date() ? 'Access ended on ' + until.toISOString().slice(0, 10)
+              : (e.downloadLimit - e.downloadCount) + ' downloads left, until ' + until.toISOString().slice(0, 10));
             return h('div', { class: 'panel' }, h('h3', null, title), note, button('Get download', function () {
               return api('orders/entitlements/' + e.id + '/token', 'POST').then(function (t) {
                 return api('orders/download/redeem', 'POST', { token: t.token });
@@ -518,7 +521,12 @@
   Promise.all([api('/health'), api('storefronts/categories')]).then(function (r) {
     demo = r[0].payments.some(function (p) { return p.name === 'mock' && p.configured; });
     categories = r[1].categories;
-    document.getElementById('mode').hidden = false;
+    var mode = document.getElementById('mode');
+    if (r[0].environment === 'staging') {
+      mode.textContent = 'STAGING (test copy). No real money is taken.';
+      document.title = 'STAGING - ' + document.title;
+    }
+    mode.hidden = false;
     render();
   }).catch(function (e) {
     main.replaceChildren(errorBox(e, function () { location.reload(); }));
