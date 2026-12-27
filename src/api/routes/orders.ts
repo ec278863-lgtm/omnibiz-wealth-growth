@@ -1,0 +1,78 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { authMiddleware, AuthenticatedRequest } from '../middleware/auth';
+import * as orderService from '../../services/orders/orderService';
+import * as deliveryService from '../../services/delivery/deliveryService';
+import * as ledgerService from '../../services/ledger/ledgerService';
+
+const router = Router();
+
+const checkoutSchema = z.object({
+  productId: z.string().uuid(),
+  quantity: z.number().int().min(1).max(10).optional(),
+  referralCode: z.string().optional(),
+  affiliateCode: z.string().optional(),
+  buyerEmail: z.string().email(),
+  buyerName: z.string().optional(),
+  callbackUrl: z.string().url(),
+  preferredProvider: z.enum(['paystack', 'flutterwave', 'stripe', 'mock']).optional(),
+});
+
+router.post('/checkout', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const input = checkoutSchema.parse(req.body);
+    const result = await orderService.createOrderAndInitiatePayment(req.auth!, input);
+    res.status(201).json(result);
+  } catch (e) { next(e); }
+});
+
+router.get('/me', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const orders = await orderService.listBuyerOrders(req.auth!.userId);
+    res.json({ orders });
+  } catch (e) { next(e); }
+});
+
+router.get('/:id', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const order = await orderService.getOrderById(req.params.id);
+    if (!order) return res.status(404).json({ error: 'Not found' });
+    if (order.buyerId !== req.auth!.userId && !req.auth!.roles.includes('admin')) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    res.json(order);
+  } catch (e) { next(e); }
+});
+
+router.get('/entitlements/me', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const entitlements = await deliveryService.listBuyerEntitlements(req.auth!.userId);
+    res.json({ entitlements });
+  } catch (e) { next(e); }
+});
+
+router.post('/entitlements/:id/token', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await deliveryService.issueDownloadToken(req.auth!.userId, req.params.id);
+    res.json(result);
+  } catch (e) { next(e); }
+});
+
+router.post('/download/redeem', async (req, res, next) => {
+  try {
+    const { token } = req.body;
+    if (!token) return res.status(400).json({ error: 'token required' });
+    const result = await deliveryService.redeemDownloadToken(token);
+    res.json(result);
+  } catch (e) { next(e); }
+});
+
+router.get('/earnings/me', authMiddleware(), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const summary = await ledgerService.getSellerEarningsSummary(req.auth!.userId);
+    const entries = await ledgerService.listLedgerEntries(req.auth!.userId, { limit: 50 });
+    res.json({ summary, recentEntries: entries });
+  } catch (e) { next(e); }
+});
+
+export default router;

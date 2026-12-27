@@ -1,0 +1,132 @@
+import dotenv from 'dotenv';
+import { CommissionConfig } from '../types';
+
+dotenv.config();
+
+function requireEnv(key: string, fallback?: string): string {
+  const v = process.env[key] ?? fallback;
+  if (v === undefined || v === '') {
+    throw new Error(`Missing required environment variable: ${key}`);
+  }
+  return v;
+}
+
+function optionalEnv(key: string, fallback = ''): string {
+  return process.env[key] ?? fallback;
+}
+
+function intEnv(key: string, fallback: number): number {
+  const v = process.env[key];
+  if (v === undefined || v === '') return fallback;
+  const n = parseInt(v, 10);
+  if (Number.isNaN(n)) throw new Error(`Invalid integer for ${key}`);
+  return n;
+}
+
+function boolEnv(key: string, fallback: boolean): boolean {
+  const v = process.env[key];
+  if (v === undefined || v === '') return fallback;
+  return v === 'true' || v === '1';
+}
+
+export const config = {
+  env: optionalEnv('NODE_ENV', 'development'),
+  port: intEnv('PORT', 3100),
+  logLevel: optionalEnv('LOG_LEVEL', 'info'),
+
+  database: {
+    url: optionalEnv('DATABASE_URL', 'postgresql://omnibiz:omnibiz_secret@localhost:5432/omnibiz_wealth_growth'),
+    poolMin: intEnv('DB_POOL_MIN', 2),
+    poolMax: intEnv('DB_POOL_MAX', 10),
+  },
+
+  jwt: {
+    secret: optionalEnv('JWT_SECRET', 'dev-only-secret-change-in-production'),
+    issuer: optionalEnv('JWT_ISSUER', 'omnibiz'),
+    audience: optionalEnv('JWT_AUDIENCE', 'omnibiz-wealth-growth'),
+  },
+
+  commission: {
+    platformCommissionBps: intEnv('PLATFORM_COMMISSION_BPS', 1200), // 12%
+    defaultCurrency: optionalEnv('DEFAULT_CURRENCY', 'USD'),
+    supportedCurrencies: optionalEnv('SUPPORTED_CURRENCIES', 'USD,GHS,NGN,KES,ZAR,EUR,GBP').split(','),
+    minPriceByCurrency: {
+      USD: intEnv('MIN_PRICE_USD', 100),
+      GHS: intEnv('MIN_PRICE_GHS', 500),
+      NGN: intEnv('MIN_PRICE_NGN', 50000),
+      KES: intEnv('MIN_PRICE_KES', 10000),
+      ZAR: intEnv('MIN_PRICE_ZAR', 1000),
+      EUR: intEnv('MIN_PRICE_EUR', 100),
+      GBP: intEnv('MIN_PRICE_GBP', 100),
+    } as Record<string, number>,
+    processingFeeBpsByProvider: {
+      paystack: 150, // illustrative; real fees come from provider
+      flutterwave: 140,
+      stripe: 290,
+      mock: 0,
+    } as Record<string, number>,
+  } satisfies CommissionConfig & { defaultCurrency: string; supportedCurrencies: string[] },
+
+  payments: {
+    paystack: {
+      secretKey: optionalEnv('PAYSTACK_SECRET_KEY'),
+      publicKey: optionalEnv('PAYSTACK_PUBLIC_KEY'),
+      webhookSecret: optionalEnv('PAYSTACK_WEBHOOK_SECRET'),
+    },
+    flutterwave: {
+      secretKey: optionalEnv('FLUTTERWAVE_SECRET_KEY'),
+      publicKey: optionalEnv('FLUTTERWAVE_PUBLIC_KEY'),
+      webhookSecret: optionalEnv('FLUTTERWAVE_WEBHOOK_SECRET'),
+      secretHash: optionalEnv('FLUTTERWAVE_SECRET_HASH'),
+    },
+    stripe: {
+      secretKey: optionalEnv('STRIPE_SECRET_KEY'),
+      webhookSecret: optionalEnv('STRIPE_WEBHOOK_SECRET'),
+      publishableKey: optionalEnv('STRIPE_PUBLISHABLE_KEY'),
+    },
+  },
+
+  storage: {
+    provider: optionalEnv('STORAGE_PROVIDER', 'mock'),
+    bucket: optionalEnv('STORAGE_BUCKET'),
+    region: optionalEnv('STORAGE_REGION'),
+    accessKey: optionalEnv('STORAGE_ACCESS_KEY'),
+    secretKey: optionalEnv('STORAGE_SECRET_KEY'),
+    signedUrlTtlSeconds: intEnv('SIGNED_URL_TTL_SECONDS', 900),
+  },
+
+  download: {
+    tokenSecret: optionalEnv('DOWNLOAD_TOKEN_SECRET', 'dev-download-secret'),
+    tokenTtlSeconds: intEnv('DOWNLOAD_TOKEN_TTL_SECONDS', 3600),
+    defaultLimit: intEnv('DEFAULT_DOWNLOAD_LIMIT', 5),
+  },
+
+  ai: {
+    provider: optionalEnv('AI_PROVIDER', 'mock'),
+    openaiKey: optionalEnv('OPENAI_API_KEY'),
+    anthropicKey: optionalEnv('ANTHROPIC_API_KEY'),
+    timeoutMs: intEnv('AI_TIMEOUT_MS', 15000),
+    dailyBudgetCents: intEnv('AI_DAILY_BUDGET_CENTS', 5000),
+  },
+
+  rateLimit: {
+    windowMs: intEnv('RATE_LIMIT_WINDOW_MS', 60000),
+    max: intEnv('RATE_LIMIT_MAX', 100),
+  },
+
+  features: {
+    referrals: boolEnv('ENABLE_REFERRALS', true),
+    affiliates: boolEnv('ENABLE_AFFILIATES', true),
+    aiAssist: boolEnv('ENABLE_AI_ASSIST', true),
+    watermarking: boolEnv('ENABLE_WATERMARKING', false),
+  },
+
+  mainApp: {
+    authUrl: optionalEnv('MAIN_APP_AUTH_URL'),
+    notificationUrl: optionalEnv('MAIN_APP_NOTIFICATION_URL'),
+    analyticsUrl: optionalEnv('MAIN_APP_ANALYTICS_URL'),
+    kycUrl: optionalEnv('MAIN_APP_KYC_URL'),
+  },
+};
+
+export type AppConfig = typeof config;

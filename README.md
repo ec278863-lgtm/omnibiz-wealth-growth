@@ -1,2 +1,61 @@
-# omnibiz-wealth-growth
-Standalone global commerce, digital products, creator earnings and business growth module for OMNIBIZ. 
+# OMNIBIZ Wealth & Growth Module v0.1.0
+
+Standalone, production-oriented digital products marketplace module for the OMNIBIZ platform.
+
+**Status:** Phase 1 complete for core domain, payments interfaces, ledger, delivery, referrals, moderation and AI interfaces. Payment provider live credentials are **not** bundled; mock adapter is fully functional for tests.
+
+## Features (Phase 1)
+
+| Area | Status |
+|------|--------|
+| Digital product CRUD, status workflow, search | Complete |
+| Storefront data model | Schema ready |
+| Integer minor-unit pricing & commission | Complete + tested |
+| Orders, checkout, payment initiation | Complete (mock + Paystack adapter) |
+| Webhook signature verification & idempotency | Complete |
+| Ledger / earnings accounting (not a wallet) | Complete |
+| Secure download entitlements & tokens | Complete |
+| Referral codes, attribution, rewards, clawback | Complete |
+| Product reporting & moderation queue | Complete |
+| AI draft & moderation assist interfaces | Complete (mock) |
+| Paystack / Flutterwave / Stripe adapters | Interface + Paystack implementation (unverified live) |
+| Unit tests (money, crypto, mock payments) | Complete |
+
+## Stack
+
+- TypeScript + Node.js 18+
+- Express REST API
+- PostgreSQL
+- Zod validation
+- Jest tests
+
+## Quick start
+
+```bash
+cp .env.example .env
+# Edit DATABASE_URL and JWT_SECRET at minimum
+
+npm install
+# Ensure PostgreSQL is running and database exists
+npm run migrate
+npm run test
+npm run dev
+```
+
+Health check: `GET http://localhost:3100/health`
+
+## Security notes
+
+- All money is integer minor units — no floating point.
+- Webhooks require signature verification before state changes.
+- Download tokens are hashed at rest; signed storage URLs do not expose credentials.
+- Module does **not** hold customer funds; settlement is via licensed payment providers.
+- Main OMNIBIZ app owns auth, profiles, notifications, KYC.
+
+## Integration with main OMNIBIZ
+
+See `docs/INTEGRATION.md` for the exact contract Claude should use.
+
+## Licence
+
+UNLICENSED — proprietary OMNIBIZ module.
