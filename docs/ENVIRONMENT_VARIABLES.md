@@ -20,12 +20,13 @@ Any other value stops the app.
 | Name | Value | Secret |
 |---|---|---|
 | `NODE_ENV` | `staging` | |
-| `DATABASE_URL` | staging database address ending `?sslmode=require` | yes |
+| `DATABASE_URL` | staging database address containing `sslmode=require` | yes |
 | `PUBLIC_URL` | `https://...` of the staging site, no path | |
 | `TRUST_PROXY` | `1` | |
 | `STAGING_ACCESS_PASSWORD` | 16+ random characters | yes |
 | `STORAGE_PROVIDER` | `r2` | |
-| `R2_ACCOUNT_ID`, `R2_BUCKET` | bucket e.g. `omnibiz-staging-files` | |
+| `R2_ACCOUNT_ID` | your Cloudflare account ID, not a name and not a web address, e.g. `0123456789abcdef0123456789abcdef` (made up) | |
+| `R2_BUCKET` | the name of the private bucket, e.g. `omnibiz-staging-files`; it must contain `staging` | |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | token limited to that bucket | yes |
 | `PAYSTACK_SECRET_KEY` | optional, `sk_test_...` | yes |
 | `PAYSTACK_WEBHOOK_SECRET` | optional, `whsec_...` | yes |
