@@ -4,7 +4,7 @@ Nothing is deployed. Deploy only with the owner's approval. Production is **not*
 
 | Step | Command |
 |---|---|
-| Install | `npm ci` |
+| Install | `npm ci --include=dev` (the build needs TypeScript, a development dependency) |
 | Build | `npm run build` (also copies the database files) |
 | Migrate only | `npm run migrate:built` |
 | Start | `npm start`, or `npm run start:migrated` for hosts without a shell |
