@@ -78,24 +78,6 @@ router.post('/:id/submit', seller, async (req: AuthenticatedRequest, res, next) 
   } catch (e) { next(e); }
 });
 
-router.post('/:id/file', seller, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const { storageKey, fileHashSha256, fileSizeBytes, fileMimeType } = req.body;
-    if (!storageKey || !fileHashSha256) {
-      return res.status(400).json({ error: 'storageKey and fileHashSha256 required' });
-    }
-    const product = await productService.setProductFile(
-      req.auth!,
-      req.params.id,
-      storageKey,
-      fileHashSha256,
-      fileSizeBytes || 0,
-      fileMimeType || 'application/octet-stream'
-    );
-    res.json(product);
-  } catch (e) { next(e); }
-});
-
 router.get('/seller/me', seller, async (req: AuthenticatedRequest, res, next) => {
   try {
     const products = await productService.listSellerProducts(req.auth!.userId);

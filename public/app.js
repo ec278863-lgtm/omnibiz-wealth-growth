@@ -127,6 +127,95 @@
     main.focus();
   }
 
+  // ---------- files ----------
+  var MIME = { pdf: 'application/pdf', epub: 'application/epub+zip', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+  var FILE_STATUS = { quarantined: 'Waiting for moderator review', approved: 'Approved', rejected: 'Rejected', replaced: 'Replaced by a newer file' };
+
+  function saveFile(url) {
+    var a = h('a', { href: url, download: '', rel: 'noreferrer' });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+
+  /** XMLHttpRequest is used because it reports upload progress. */
+  function sendFile(productId, file, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var x = new XMLHttpRequest();
+      x.open('PUT', '/api/v1/products/' + productId + '/files?name=' + encodeURIComponent(file.name));
+      x.setRequestHeader('X-Requested-With', 'omnibiz');
+      x.setRequestHeader('Content-Type', MIME[file.name.split('.').pop().toLowerCase()] || file.type || 'application/octet-stream');
+      x.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(Math.round(e.loaded / e.total * 100)); };
+      x.onerror = function () { reject(new Error('Upload failed. Check your connection and try again.')); };
+      x.onload = function () {
+        var data = {};
+        try { data = JSON.parse(x.responseText); } catch (e) { /* not JSON */ }
+        x.status === 201 ? resolve(data) : reject(new Error(data.error || 'Upload failed'));
+      };
+      x.send(file);
+    });
+  }
+
+  function fileManager(product, limits, reload) {
+    var list = h('div', null, h('p', { class: 'muted' }, 'Loading files...'));
+    api('products/' + product.id + '/files').then(function (r) {
+      list.replaceChildren();
+      add(list, r.files.length ? r.files.map(function (f) {
+        return h('div', { class: 'file' },
+          h('p', null, f.name + ' (' + Math.ceil(f.sizeBytes / 1024) + ' KB)'),
+          h('p', { class: 'muted' }, FILE_STATUS[f.status] + (f.isCurrent ? '. Buyers get this file.' : '') + (f.reason ? ' Reason: ' + f.reason : '')),
+          h('div', { class: 'actions' }, button('Delete file', function () { return api('files/' + f.id, 'DELETE').then(reload); }, true)));
+      }) : h('p', { class: 'muted' }, 'No file yet.'));
+    }).catch(function (e) { list.replaceChildren(errorBox(e)); });
+    var bar = h('progress', { max: 100, value: 0, hidden: true, 'aria-label': 'Upload progress' });
+    var note = h('p', { class: 'muted', 'aria-live': 'polite' });
+    return h('details', null, h('summary', null, 'File'), list,
+      form('Upload file', [
+        h('label', null, list.childNodes.length ? 'Choose a file' : 'File', h('input', { type: 'file', name: 'file', required: true, accept: limits.allowedTypes.map(function (t) { return '.' + t; }).join(',') })),
+        h('p', { class: 'muted' }, 'Up to ' + Math.floor(limits.maxBytes / 1048576) + ' MB: ' + limits.allowedTypes.join(', ') + '. A moderator checks each file. This is not a virus scan.'), bar, note
+      ], function (v, el) {
+        var file = el.elements.file.files[0];
+        if (file.size > limits.maxBytes) throw new Error('The file is too large');
+        bar.hidden = false;
+        return sendFile(product.id, file, function (p) { bar.value = p; note.textContent = 'Uploading ' + p + '%'; })
+          .then(function () { say('File uploaded and waiting for review'); return reload(); })
+          .finally(function () { bar.hidden = true; note.textContent = ''; });
+      }));
+  }
+
+  function moderate() {
+    if (!me) return needSignIn('Moderation');
+    if (me.roles.indexOf('moderator') < 0) return [h('h1', null, 'Moderation'), empty('Moderators only.')];
+    return api('moderation/queue').then(function (q) {
+      function decide(path, label, needsReason) {
+        var reason = h('input', { 'aria-label': 'Reason for rejecting ' + label, placeholder: 'Reason (needed to reject a file)' });
+        function send(decision) {
+          return api(path, 'POST', needsReason ? { decision: decision, reason: reason.value || undefined } : { decision: decision }).then(function () { say(decision + ' saved'); return render(); });
+        }
+        return [needsReason && reason, h('div', { class: 'actions' },
+          button('Approve ' + label, function () { return send('approve'); }), button('Reject ' + label, function () { return send('reject'); }, true))];
+      }
+      return [h('h1', null, 'Moderation'),
+        h('p', { class: 'panel' }, 'Files have not been virus scanned. Open them only on a device you can trust to check them.'),
+        h('h2', null, 'Files (' + q.files.length + ')'),
+        q.files.map(function (f) {
+          return h('div', { class: 'panel' }, h('h3', null, f.name), h('p', { class: 'muted' }, 'For: ' + f.productTitle + '. ' + Math.ceil(f.sizeBytes / 1024) + ' KB.'),
+            f.sameContentElsewhere && h('p', { class: 'save' }, 'Warning: another seller uploaded the same file.'),
+            button('Download to check', function () { return api('files/' + f.id + '/link', 'POST').then(function (r) { saveFile(r.url); }); }, true),
+            decide('files/' + f.id + '/review', 'file', true));
+        }),
+        h('h2', null, 'Products (' + q.products.length + ')'),
+        q.products.map(function (p) {
+          return h('div', { class: 'panel' }, h('h3', null, p.title), h('p', null, p.description), h('p', { class: 'price' }, money(p.priceMinor, p.currency)),
+            p.hasApprovedFile ? decide('products/' + p.id + '/moderate', 'product') : h('p', { class: 'muted' }, 'Approve its file first.'));
+        }),
+        h('h2', null, 'Bundles (' + q.bundles.length + ')'),
+        q.bundles.map(function (b) {
+          return h('div', { class: 'panel' }, h('h3', null, b.title), h('p', { class: 'price' }, money(b.priceMinor, b.currency)), decide('bundles/' + b.id + '/moderate', 'bundle'));
+        })];
+    });
+  }
+
   // ---------- pages ----------
   function home() {
     var results = h('div', { 'aria-busy': 'true' }), more = h('div', { class: 'actions' }), bundleArea = h('section');
@@ -265,6 +354,7 @@
 
   function account() {
     if (me) return [h('h1', null, 'Account'),
+      me.roles.indexOf('moderator') >= 0 && h('p', null, h('a', { class: 'btn', href: '#/moderate' }, 'Moderation queue')),
       h('div', { class: 'panel' }, h('p', null, me.isDemo ? 'Signed in to a demo account.' : 'Signed in as ' + me.email),
         h('p', { class: 'muted' }, 'Roles: ' + me.roles.join(', ')),
         h('div', { class: 'actions' },
@@ -315,7 +405,10 @@
             return h('div', { class: 'panel' }, h('h3', null, title), note, button('Get download', function () {
               return api('orders/entitlements/' + e.id + '/token', 'POST').then(function (t) {
                 return api('orders/download/redeem', 'POST', { token: t.token });
-              }).then(function () { note.textContent = 'Test link created. File storage is not connected, so there is no file yet.'; });
+              }).then(function (d) {
+                note.textContent = 'Your link works for ' + d.expiresInSeconds + ' seconds.';
+                saveFile(d.signedUrl);
+              });
             }, true));
           });
       })).then(function (rows) { return [h('h1', null, 'Your purchases'), rows.length ? rows : empty('You have not bought anything yet.')]; });
@@ -326,8 +419,8 @@
     var s = session();
     if (!s) return needSignIn('Sell');
     if (s.roles.indexOf('seller') < 0) return [h('h1', null, 'Sell'), h('div', { class: 'panel' }, h('p', null, 'Your account is a buyer account.'), h('a', { class: 'btn', href: '#/account' }, 'Become a seller'))];
-    return Promise.all([api('storefronts/me'), api('products/seller/me'), api('bundles/mine'), api('orders/earnings/me'), api('bundles/gift-offers/' + s.id)]).then(function (all) {
-      var shop = all[0].shop, list = all[1].products, sets = all[2].bundles, sum = all[3].summary, offers = all[4].offers;
+    return Promise.all([api('storefronts/me'), api('products/seller/me'), api('bundles/mine'), api('orders/earnings/me'), api('bundles/gift-offers/' + s.id), api('files/limits')]).then(function (all) {
+      var shop = all[0].shop, list = all[1].products, sets = all[2].bundles, sum = all[3].summary, offers = all[4].offers, limits = all[5];
       var live = list.filter(function (p) { return p.status === 'approved'; });
       function done(text) { say(text); return render(); }
       return [h('h1', null, 'Seller dashboard'),
@@ -346,6 +439,7 @@
             (p.status === 'draft' || p.status === 'rejected') && button('Submit for review', function () {
               return api('products/' + p.id + '/submit', 'POST').then(function () { return done('Submitted'); });
             }, true),
+            fileManager(p, limits, render),
             p.status === 'approved' && h('details', null, h('summary', null, 'Discounts and gifts'),
               form('Save quantity discount', h('div', { class: 'row' }, field('Buy at least', 'qty', { type: 'number', min: 2, max: 10, required: true }), field('Percent off', 'off', { type: 'number', min: 1, max: 90, required: true })), function (v) {
                 return api('bundles/tiers/' + p.id, 'PUT', { tiers: [{ minQuantity: Number(v.qty), discountBps: Number(v.off) * 100 }] }).then(function () { return done('Discount saved'); });
@@ -359,7 +453,7 @@
             button('Remove offer', function () { return api('bundles/gift-offers/' + o.id, 'DELETE').then(function () { return done('Offer removed'); }); }, true));
         })),
         h('div', { class: 'panel' }, h('h2', null, 'New product'),
-          h('p', { class: 'muted' }, 'File upload is not built yet, so new products stay as drafts.'),
+          h('p', { class: 'muted' }, 'Save the draft, upload its file, then submit it for review.'),
           form('Save draft', [field('Title', 'title', { required: true, minlength: 3, maxlength: 200 }),
             field('Description', 'description', { rows: 4, required: true, minlength: 10 }),
             h('div', { class: 'row' }, field('Price', 'price', { inputmode: 'decimal', required: true }), select('Currency', 'currency', [['GHS', 'GHS'], ['NGN', 'NGN'], ['KES', 'KES'], ['ZAR', 'ZAR'], ['USD', 'USD'], ['EUR', 'EUR'], ['GBP', 'GBP']]),
@@ -397,7 +491,7 @@
   function render() {
     var mine = ++turn, parts = location.hash.replace(/^#\/?/, '').split('/'), name = parts[0], id = encodeURIComponent(parts[1] || '');
     if (location.hash === '#main') { main.focus(); return; }
-    var pages = { '': home, product: productPage, bundle: bundlePage, shop: shopPage, account: account, purchases: purchases, sell: sell };
+    var pages = { '': home, product: productPage, bundle: bundlePage, shop: shopPage, account: account, purchases: purchases, sell: sell, moderate: moderate };
     document.querySelectorAll('nav a').forEach(function (a) {
       a.getAttribute('href') === '#/' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
     });

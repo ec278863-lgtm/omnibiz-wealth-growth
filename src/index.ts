@@ -7,6 +7,7 @@ import { config } from './config';
 import { logger } from './utils/logger';
 import { errorHandler } from './api/middleware/errorHandler';
 import authRouter from './api/routes/auth';
+import { productFiles, fileRouter, moderationRouter } from './api/routes/files';
 import productsRouter from './api/routes/products';
 import storefrontsRouter from './api/routes/storefronts';
 import demoRouter from './demo/demoRoutes';
@@ -49,12 +50,15 @@ app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     module: 'omnibiz-wealth-growth',
-    version: '0.4.0',
+    version: '0.5.0',
     payments: listAvailableAdapters(),
   });
 });
 
+app.use('/api/v1/products', productFiles);
 app.use('/api/v1/products', productsRouter);
+app.use('/api/v1/files', fileRouter);
+app.use('/api/v1/moderation', moderationRouter);
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/storefronts', storefrontsRouter);
 if (config.allowMockPayments) app.use('/api/v1/demo', demoRouter);

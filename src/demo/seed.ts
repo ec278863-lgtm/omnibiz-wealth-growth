@@ -2,6 +2,7 @@
 import { config } from '../config';
 import { closePool, query } from '../db/client';
 import * as products from '../services/products/productService';
+import * as files from '../services/files/fileService';
 import * as bundles from '../services/bundles/bundleService';
 import { listCategories, saveStorefront } from '../services/storefront/storefrontService';
 import { DEMO_USERS, ensureDemoUser } from './demoRoutes';
@@ -33,7 +34,9 @@ export async function seedDemo() {
       description: 'This is a fictional sample product. It exists only to test OMNIBIZ and contains no real file.',
       metadata: { benefits: s.benefits },
     });
-    await products.setProductFile(seller, p.id, `sellers/${seller.userId}/${p.id}`, p.id, 0, 'application/pdf');
+    const pdf = Buffer.from(`%PDF-1.4\n% Fictional sample file: ${s.title}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`);
+    const file = await files.upload(seller, p.id, 'sample.pdf', 'application/pdf', pdf);
+    await files.review(moderator, file.id, 'approve');
     await products.submitForReview(seller, p.id);
     await products.moderateProduct(moderator, p.id, 'approve');
     ids.push(p.id);

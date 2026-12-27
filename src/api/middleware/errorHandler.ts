@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { logger } from '../../utils/logger';
 
 export function errorHandler(err: any, _req: Request, res: Response, _next: NextFunction) {
+  if (err.type === 'entity.too.large') { err.status = 413; err.message = 'The file is too large'; }
   logger.error('Request error', { message: err.message, stack: err.stack });
   const known: [RegExp, number][] = [
     [/not found/i, 404], [/not authorized/i, 403],

@@ -76,7 +76,7 @@ The server serves a phone-first web app at `/`: store with search and filters, p
 
 Try the demo (needs Docker; in GitHub Codespaces run `npm run demo`, then open the forwarded port 3100 and keep it private). The demo sign-in exists only when `NODE_ENV` is development or test and `ALLOW_MOCK_PAYMENTS=true`. Never enable it on a public server.
 
-Missing: file upload, ratings and reviews, moderator screens.
+Missing: ratings and reviews.
 
 ## Accounts (v0.4.0)
 
@@ -84,4 +84,8 @@ Email and password accounts with server-side sessions (HttpOnly cookie), one-tim
 
 Not built: email verification and email reset (no email service), two-factor sign-in, account deletion, link to a main OMNIBIZ app. A security review is needed before public use.
 
-Next task: file upload and storage (`docs/UPLOADS.md`).
+## Files (v0.5.0)
+
+Sellers upload files; they stay in quarantine until a moderator approves them (`#/moderate`). Storage is local disk for development and testing; `STORAGE_PROVIDER=r2` selects Cloudflare R2, which has not been tried against a real account. **Manual review is not antivirus scanning.** See `docs/UPLOADS.md`.
+
+Next task: an independent security review and a private test deployment.

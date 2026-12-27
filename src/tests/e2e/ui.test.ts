@@ -5,7 +5,7 @@ import { chromium, Browser, Page } from 'playwright';
 import app from '../../index';
 import { seedDemo } from '../../demo/seed';
 import { DEMO_USERS } from '../../demo/demoRoutes';
-import { closePool } from '../../db/client';
+import { closePool, query } from '../../db/client';
 
 let server: Server, browser: Browser, page: Page, base: string;
 const errors: string[] = [];
@@ -65,8 +65,12 @@ describe('mobile web app', () => {
     await has('Total GHS 55.00');
     await page.getByRole('button', { name: 'Simulate successful test payment' }).click();
     await has('downloads left');
-    await page.getByRole('button', { name: 'Get download' }).first().click();
-    await has('there is no file yet');
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Get download' }).first().click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('sample.pdf');
+    await has('Your link works for 60 seconds.');
   });
 
   it('shows the shop and the seller dashboard', async () => {
@@ -87,6 +91,18 @@ describe('mobile web app', () => {
     await page.getByLabel('Price', { exact: true }).fill('12.50');
     await page.getByRole('button', { name: 'Save draft' }).click();
     await has('<img src=x onerror=alert(1)> draft'); // shown as text, never run
+    const card = page.locator('.panel', { hasText: 'onerror=alert(1)> draft' }).first();
+    await card.getByText('File', { exact: true }).click();
+    await card.locator('input[type=file]').setInputFiles({ name: 'virus.exe', mimeType: 'application/pdf', buffer: Buffer.from('MZ') });
+    await card.getByRole('button', { name: 'Upload file' }).click();
+    await has('Allowed file types');
+    await card.locator('input[type=file]').setInputFiles({ name: 'my-guide.pdf', mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-1.4\n${Date.now()}\n%%EOF`) });
+    await card.getByRole('button', { name: 'Upload file' }).click();
+    await page.getByRole('status').filter({ hasText: 'waiting for review' }).waitFor({ state: 'attached' });
+    await page.locator('.panel', { hasText: 'onerror=alert(1)> draft' }).first().getByText('File', { exact: true }).click();
+    await has('Waiting for moderator review');
+    await noSideScroll();
+    await shot('7-upload');
   });
 
   it('registers, signs out, recovers and signs in', async () => {
@@ -118,6 +134,18 @@ describe('mobile web app', () => {
     await page.getByLabel('Password', { exact: true }).fill('another-long-password');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await has(`Signed in as ${email}`);
+  });
+
+  it('lets a moderator review the file in the app', async () => {
+    const email = (await query("SELECT email FROM users WHERE email LIKE 'ui-%' ORDER BY created_at DESC LIMIT 1")).rows[0].email;
+    await query("UPDATE users SET roles = array_append(roles, 'moderator') WHERE email = $1", [email]);
+    await page.goto(`${base}/#/moderate`);
+    await has('not been virus scanned');
+    await noSideScroll();
+    await shot('8-moderation');
+    const item = page.locator('.panel', { hasText: 'my-guide.pdf' }).first();
+    await item.getByRole('button', { name: 'Approve file' }).click();
+    await item.waitFor({ state: 'detached' });
   });
 
   it('shows unavailable and error states', async () => {

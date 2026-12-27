@@ -64,7 +64,8 @@ async function buildLines(buyerId: string, input: CreateOrderInput) {
   } else {
     const product = await getProductById(input.productId!);
     if (!product) throw new Error('Product not found');
-    if (product.status !== 'approved') throw new Error('Product is not available for purchase');
+    const ready = await query('SELECT 1 FROM products WHERE id = $1 AND current_file_id IS NOT NULL', [product.id]);
+    if (product.status !== 'approved' || !ready.rowCount) throw new Error('Product is not available for purchase');
     const quantity = input.quantity ?? 1;
     if (quantity < 1 || quantity > 10) throw new Error('Invalid quantity');
     ({ sellerId, currency } = product);
@@ -136,8 +137,9 @@ export async function createOrderAndInitiatePayment(
       await client.query(
         `INSERT INTO order_items (
           id, order_id, product_id, seller_id, title, price_minor, currency,
-          quantity, platform_commission_bps, platform_fee_minor, seller_net_minor, is_gift
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          quantity, platform_commission_bps, platform_fee_minor, seller_net_minor, is_gift, file_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
+          (SELECT current_file_id FROM products WHERE id = $3))`,
         [i.id, orderId, i.productId, sellerId, i.title, i.priceMinor, currency,
           i.quantity, bps, i.platformFeeMinor, i.sellerNetMinor, i.isGift]
       );
@@ -250,6 +252,7 @@ export async function markOrderPaid(
         productId: item.product_id,
         buyerId: order.buyer_id,
         downloadLimit: limit,
+        fileId: item.file_id,
       }, client);
     }
 

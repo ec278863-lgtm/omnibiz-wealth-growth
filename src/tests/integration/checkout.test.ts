@@ -2,6 +2,7 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'crypto';
 import app from '../../index';
+import { attachApprovedFile, sendFile } from '../helpers/files';
 import { config } from '../../config';
 import { query, closePool } from '../../db/client';
 
@@ -29,14 +30,11 @@ describe('sell and deliver a digital product', () => {
   it('blocks edits and file theft by others', async () => {
     const edit = await request(app).patch(`/api/v1/products/${productId}`).set('Authorization', token(other)).send({ priceMinor: 600 });
     expect(edit.status).toBe(403);
-    const steal = await request(app).post(`/api/v1/products/${productId}/file`).set('Authorization', token(seller))
-      .send({ storageKey: `sellers/${other}/file.pdf`, fileHashSha256: 'a'.repeat(64) });
-    expect(steal.status).toBe(403);
+    expect((await sendFile(token(other), productId)).status).toBe(403);
   });
 
   it('publishes only after review, hiding private fields', async () => {
-    await request(app).post(`/api/v1/products/${productId}/file`).set('Authorization', token(seller))
-      .send({ storageKey: `sellers/${seller}/guide.pdf`, fileHashSha256: 'b'.repeat(64) }).expect(200);
+    await attachApprovedFile(token(seller), productId);
     await request(app).post(`/api/v1/products/${productId}/moderate`).set('Authorization', token(mod, ['moderator']))
       .send({ decision: 'approve' }).expect(400);
     await request(app).post(`/api/v1/products/${productId}/submit`).set('Authorization', token(seller)).expect(200);

@@ -2,6 +2,7 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'crypto';
 import app from '../../index';
+import { attachApprovedFile } from '../helpers/files';
 import { config } from '../../config';
 import { closePool } from '../../db/client';
 
@@ -16,8 +17,7 @@ async function publish(title: string, priceMinor: number, type: string) {
     title, priceMinor, type, currency: 'GHS', description: 'Fictional test product.',
     previewUrl: 'https://example.com/a.png', metadata: { benefits: ['One', 2, 'Three'], secret: 'x' },
   }).expect(201)).body;
-  await request(app).post(`/api/v1/products/${p.id}/file`).set('Authorization', auth)
-    .send({ storageKey: `sellers/${seller}/${p.id}`, fileHashSha256: randomUUID() }).expect(200);
+  await attachApprovedFile(auth, p.id);
   await request(app).post(`/api/v1/products/${p.id}/submit`).set('Authorization', auth).expect(200);
   await request(app).post(`/api/v1/products/${p.id}/moderate`).set('Authorization', mod).send({ decision: 'approve' }).expect(200);
 }

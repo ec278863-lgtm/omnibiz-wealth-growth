@@ -104,12 +104,21 @@ export const config = {
   },
 
   storage: {
-    provider: optionalEnv('STORAGE_PROVIDER', 'mock'),
-    bucket: optionalEnv('STORAGE_BUCKET'),
-    region: optionalEnv('STORAGE_REGION'),
-    accessKey: optionalEnv('STORAGE_ACCESS_KEY'),
-    secretKey: optionalEnv('STORAGE_SECRET_KEY'),
-    signedUrlTtlSeconds: intEnv('SIGNED_URL_TTL_SECONDS', 900),
+    provider: optionalEnv('STORAGE_PROVIDER', 'local'),
+    localDir: optionalEnv('LOCAL_STORAGE_DIR', '.storage'),
+    signedUrlTtlSeconds: intEnv('SIGNED_URL_TTL_SECONDS', 60),
+    r2: {
+      accountId: optionalEnv('R2_ACCOUNT_ID'),
+      accessKeyId: optionalEnv('R2_ACCESS_KEY_ID'),
+      secretAccessKey: optionalEnv('R2_SECRET_ACCESS_KEY'),
+      bucket: optionalEnv('R2_BUCKET'),
+    },
+  },
+
+  uploads: {
+    maxBytes: intEnv('MAX_UPLOAD_MB', 25) * 1024 * 1024,
+    allowedTypes: optionalEnv('ALLOWED_UPLOAD_TYPES', 'pdf,epub,docx,xlsx,zip,png,jpg').split(',').map((t) => t.trim()),
+    maxPending: intEnv('MAX_PENDING_UPLOADS', 20),
   },
 
   download: {

@@ -221,51 +221,15 @@ export async function submitForReview(auth: AuthContext, productId: string): Pro
   if (product.status !== 'draft' && product.status !== 'rejected') {
     throw new Error(`Cannot submit product in status ${product.status}`);
   }
-  if (!product.storageKey && !product.fileHashSha256) {
-    throw new Error('Product must have an uploaded file before submission');
-  }
+  const file = await query(
+    `SELECT 1 FROM product_files WHERE product_id = $1 AND status IN ('quarantined','approved') LIMIT 1`, [productId]);
+  if (!file.rowCount) throw new Error('Product must have an uploaded file before submission');
 
   const result = await query(
     `UPDATE products SET status = 'pending_review', updated_at = NOW() WHERE id = $1 RETURNING *`,
     [productId]
   );
   logger.info('Product submitted for review', { productId });
-  return rowToProduct(result.rows[0]);
-}
-
-export async function setProductFile(
-  auth: AuthContext,
-  productId: string,
-  storageKey: string,
-  fileHashSha256: string,
-  fileSizeBytes: number,
-  fileMimeType: string
-): Promise<Product> {
-  const product = await getProductById(productId);
-  if (!product) throw new Error('Product not found');
-  if (product.sellerId !== auth.userId && !auth.roles.includes('admin')) {
-    throw new Error('Not authorized');
-  }
-  // A seller may only attach files stored under their own prefix.
-  if (!storageKey.startsWith(`sellers/${product.sellerId}/`) || storageKey.includes('..')) {
-    throw new Error('Not authorized to use this storage key');
-  }
-
-  // Duplicate content check by hash
-  const dup = await query(
-    `SELECT id FROM products WHERE file_hash_sha256 = $1 AND id != $2 AND status IN ('approved','pending_review') LIMIT 1`,
-    [fileHashSha256, productId]
-  );
-  if (dup.rows.length > 0) {
-    logger.warn('Possible duplicate content detected', { productId, hash: fileHashSha256, existing: dup.rows[0].id });
-  }
-
-  const result = await query(
-    `UPDATE products SET storage_key = $1, file_hash_sha256 = $2, file_size_bytes = $3,
-     file_mime_type = $4,
-     status = CASE WHEN status = 'approved' THEN 'pending_review' ELSE status END, updated_at = NOW() WHERE id = $5 RETURNING *`,
-    [storageKey, fileHashSha256, fileSizeBytes, fileMimeType, productId]
-  );
   return rowToProduct(result.rows[0]);
 }
 
@@ -282,7 +246,7 @@ export async function searchProducts(opts: {
   limit?: number;
   offset?: number;
 }): Promise<{ products: Product[]; total: number }> {
-  const conditions: string[] = [`status = 'approved'`];
+  const conditions: string[] = [`status = 'approved'`, 'current_file_id IS NOT NULL'];
   const params: unknown[] = [];
   let idx = 1;
 
@@ -363,6 +327,8 @@ export async function moderateProduct(
     if (current && current.status !== 'pending_review') {
       throw new Error('Only products pending review can be approved');
     }
+    const ready = await query('SELECT 1 FROM products WHERE id = $1 AND current_file_id IS NOT NULL', [productId]);
+    if (current && !ready.rowCount) throw new Error('Approve the product file first: it must be checked before publishing');
   }
 
   const statusMap: Record<string, ProductStatus> = {

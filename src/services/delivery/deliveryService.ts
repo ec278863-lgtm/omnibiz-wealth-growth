@@ -3,7 +3,8 @@ import { PoolClient } from 'pg';
 import { query } from '../../db/client';
 import { DownloadEntitlement } from '../../types';
 import { config } from '../../config';
-import { hmacSha256, randomToken, sha256 } from '../../utils/crypto';
+import { getStorage } from '../../adapters/storage';
+import { randomToken, sha256 } from '../../utils/crypto';
 import { logger } from '../../utils/logger';
 
 function rowToEntitlement(row: any): DownloadEntitlement {
@@ -29,6 +30,7 @@ export async function createEntitlement(
     productId: string;
     buyerId: string;
     downloadLimit: number;
+    fileId?: string;
   },
   client?: PoolClient
 ): Promise<DownloadEntitlement> {
@@ -38,9 +40,9 @@ export async function createEntitlement(
 
   const result = await q(
     `INSERT INTO download_entitlements (
-      id, order_id, order_item_id, product_id, buyer_id, download_limit, expires_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [id, params.orderId, params.orderItemId, params.productId, params.buyerId, params.downloadLimit, expiresAt]
+      id, order_id, order_item_id, product_id, buyer_id, download_limit, expires_at, file_id
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    [id, params.orderId, params.orderItemId, params.productId, params.buyerId, params.downloadLimit, expiresAt, params.fileId ?? null]
   );
   return rowToEntitlement(result.rows[0]);
 }
@@ -82,48 +84,32 @@ export async function issueDownloadToken(
 }
 
 /**
- * Validate token and return signed storage URL interface result.
- * Does not expose storage credentials.
+ * Spends a one-time token and returns a short-lived signed link. The order must still be
+ * paid and the bought file must still be approved (or an older approved version).
  */
 export async function redeemDownloadToken(
   token: string,
   buyerId: string
-): Promise<{ storageKey: string; productId: string; signedUrl: string; mimeType?: string }> {
-  const tokenHash = sha256(token);
-  // Single statement: check expiry, limit and revocation, and spend the token once.
+): Promise<{ productId: string; signedUrl: string; fileName: string; expiresInSeconds: number }> {
+  // Single statement: all checks and the spending of the token happen together.
   const result = await query(
     `UPDATE download_entitlements e
      SET download_count = e.download_count + 1, token_hash = NULL, token_expires_at = NULL
-     FROM products p
-     WHERE p.id = e.product_id AND e.token_hash = $1 AND e.buyer_id = $2 AND e.token_expires_at > NOW()
-       AND e.expires_at > NOW() AND e.revoked_at IS NULL
-       AND e.download_count < e.download_limit AND p.storage_key IS NOT NULL
-     RETURNING e.id, e.product_id, p.storage_key, p.file_mime_type`,
-    [tokenHash, buyerId]
+     FROM product_files f, orders o
+     WHERE f.id = e.file_id AND o.id = e.order_id AND e.token_hash = $1 AND e.buyer_id = $2
+       AND e.token_expires_at > NOW() AND e.expires_at > NOW() AND e.revoked_at IS NULL
+       AND e.download_count < e.download_limit
+       AND f.status IN ('approved','replaced') AND o.status IN ('paid','fulfilled')
+     RETURNING e.id, e.product_id, f.storage_key, f.original_name`,
+    [sha256(token), buyerId]
   );
   const row = result.rows[0];
-  if (!row) throw new Error('Invalid or expired download token');
+  if (!row) throw new Error('Invalid or expired download token, or the file is no longer available');
 
-  // Signed URL interface — mock returns a placeholder; real adapter would sign S3/GCS URL
-  const signedUrl = await generateSignedUrl(row.storage_key);
-
+  const ttl = config.storage.signedUrlTtlSeconds;
+  const signedUrl = await getStorage().downloadUrl(row.storage_key, row.original_name, ttl);
   logger.info('Download redeemed', { entitlementId: row.id, productId: row.product_id });
-  return {
-    storageKey: row.storage_key,
-    productId: row.product_id,
-    signedUrl,
-    mimeType: row.file_mime_type,
-  };
-}
-
-async function generateSignedUrl(storageKey: string): Promise<string> {
-  // Interface only — no credentials exposed
-  if (config.storage.provider === 'mock' || !config.storage.secretKey) {
-    const sig = hmacSha256(config.download.tokenSecret, storageKey + Date.now());
-    return `https://storage.mock.local/${storageKey}?sig=${sig.slice(0, 16)}&expires=${Date.now() + config.storage.signedUrlTtlSeconds * 1000}`;
-  }
-  // Real providers (S3, GCS) would be implemented here without exposing keys
-  throw new Error('Storage provider not fully configured — use mock for development');
+  return { productId: row.product_id, signedUrl, fileName: row.original_name, expiresInSeconds: ttl };
 }
 
 export async function revokeEntitlement(entitlementId: string, reason: string): Promise<void> {

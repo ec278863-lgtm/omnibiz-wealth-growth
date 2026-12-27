@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { randomUUID } from 'crypto';
 import app from '../../index';
+import { attachApprovedFile, bearer } from '../helpers/files';
 import { query, closePool } from '../../db/client';
 import { moderateProduct } from '../../services/products/productService';
 
@@ -104,7 +105,8 @@ describe('roles and ownership', () => {
   it('protects every sensitive endpoint from signed-out visitors', async () => {
     const x = randomUUID();
     const routes: [('get' | 'post' | 'put' | 'patch' | 'delete'), string][] = [
-      ['post', '/products'], ['patch', `/products/${x}`], ['post', `/products/${x}/submit`], ['post', `/products/${x}/file`],
+      ['post', '/products'], ['patch', `/products/${x}`], ['post', `/products/${x}/submit`], ['put', `/products/${x}/files`], ['get', `/products/${x}/files`], ['post', `/files/${x}/review`],
+      ['post', `/files/${x}/link`], ['get', `/files/${x}/events`], ['delete', `/files/${x}`], ['get', '/moderation/queue'],
       ['get', '/products/seller/me'], ['post', `/products/${x}/moderate`], ['post', '/products/ai/draft'],
       ['post', '/bundles'], ['get', '/bundles/mine'], ['post', '/bundles/gift-offers'], ['delete', `/bundles/gift-offers/${x}`],
       ['put', `/bundles/tiers/${x}`], ['get', `/bundles/${x}/profit`], ['post', `/bundles/${x}/moderate`], ['post', `/bundles/${x}/archive`],
@@ -146,6 +148,7 @@ describe('roles and ownership', () => {
 
     const real = await account(true);
     const p = (await real.a.post('/api/v1/products').send(draft).expect(201)).body;
+    await attachApprovedFile(bearer(real.id, ['seller']), p.id);
     await query(`UPDATE products SET status = 'approved' WHERE id = $1`, [p.id]);
     const buy = await demo.post('/api/v1/orders/checkout').send({ productId: p.id, buyerEmail: 'a@example.com', callbackUrl: 'https://example.com' });
     expect(buy.status).toBe(400);

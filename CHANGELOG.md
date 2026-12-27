@@ -43,3 +43,7 @@
 - Added: registration, sign-in, sign-out, sessions, recovery codes, password change, roles, moderator grant script, demo account separation, migration 005, upload design.
 - Changed: seller endpoints need the seller role; downloads need the signed-in buyer; tokens from another app are off unless EXTERNAL_JWT=true.
 - Fixed: any website could make signed-in requests (open CORS); moderators could approve their own listings.
+
+## 0.5.0 - 2026-12-27
+- Added: file uploads with quarantine and moderator approval, local and R2 storage adapters, 60-second signed downloads, file history, upload and moderation screens, migration 006.
+- Changed: the old endpoint that trusted seller-supplied file details is removed; products need an approved file to be sold; previously approved products without one return to review.

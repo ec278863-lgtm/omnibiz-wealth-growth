@@ -53,7 +53,7 @@ export async function getBundle(id: string) {
   const b = res.rows[0];
   if (!b) throw fail(404, 'Bundle not found');
   const rows = await query(
-    `SELECT p.id, p.title, p.price_minor, p.currency, p.status, p.seller_id, i.is_gift
+    `SELECT p.id, p.title, p.price_minor, p.currency, p.status, p.seller_id, p.current_file_id, i.is_gift
      FROM bundle_items i JOIN products p ON p.id = i.product_id
      WHERE i.bundle_id = $1 ORDER BY i.is_gift, p.title, p.id`,
     [id]
@@ -63,8 +63,8 @@ export async function getBundle(id: string) {
     isGift: r.is_gift as boolean,
   }));
   const listTotalMinor = items.filter((i) => !i.isGift).reduce((a, i) => a + i.listPriceMinor, 0);
-  const available = b.status === 'approved' && b.price_minor <= listTotalMinor &&
-    rows.rows.every((r) => r.status === 'approved' && r.currency === b.currency && r.seller_id === b.seller_id);
+  const available = Boolean(b.status === 'approved' && b.price_minor <= listTotalMinor &&
+    rows.rows.every((r) => r.status === 'approved' && r.current_file_id && r.currency === b.currency && r.seller_id === b.seller_id));
   return {
     id: b.id as string, sellerId: b.seller_id as string, title: b.title as string,
     priceMinor: b.price_minor as number, currency: b.currency as string, status: b.status as string,
@@ -176,7 +176,7 @@ export async function listGifts(sellerId: string) {
   const res = await query(
     `SELECT g.id, g.threshold_minor, g.currency, p.id AS product_id, p.title, p.price_minor
      FROM gift_stacks g JOIN products p ON p.id = g.gift_product_id
-     WHERE g.seller_id = $1 AND g.is_active AND p.status = 'approved' AND p.currency = g.currency
+     WHERE g.seller_id = $1 AND g.is_active AND p.status = 'approved' AND p.current_file_id IS NOT NULL AND p.currency = g.currency
      ORDER BY g.threshold_minor`,
     [sellerId]
   );
