@@ -122,6 +122,21 @@ describe('choosing B2 for staging or production', () => {
     expect(problems).toContain(`${name} is missing`);
     expect(problems.join()).not.toContain('R2_');
   });
+  it.each(['production', 'staging'] as const)('accepts complete B2 and complete R2 settings in %s', (name) => {
+    const data = name === 'staging' ? {} : {
+      DATABASE_URL: 'postgresql://u:p@db.invalid/omnibiz?sslmode=require', B2_BUCKET: 'omnibiz-private',
+    };
+    const r2Bucket = name === 'staging' ? r2Settings.R2_BUCKET : 'omnibiz-files';
+    expect(deploymentProblems({ ...staging, ...data }, name)).toEqual([]);
+    expect(deploymentProblems({ ...staging, ...data, ...r2Settings, R2_BUCKET: r2Bucket, STORAGE_PROVIDER: 'r2' }, name)).toEqual([]);
+  });
+  it.each(['production', 'staging'] as const)('refuses local or unknown storage in %s', (name) => {
+    for (const provider of ['local', 'B2', 's3', '']) {
+      const problems = deploymentProblems({ ...staging, STORAGE_PROVIDER: provider }, name);
+      expect(problems).toContain('STORAGE_PROVIDER must be r2 or b2');
+      expect(problems.join()).not.toMatch(/R2_|B2_/); // no settings are demanded for a provider nobody chose
+    }
+  });
   it('does not let B2 settings stand in for R2', () => {
     expect(deploymentProblems({ ...staging, STORAGE_PROVIDER: 'r2' }, 'staging').join()).toContain('R2_SECRET_ACCESS_KEY is missing');
   });
