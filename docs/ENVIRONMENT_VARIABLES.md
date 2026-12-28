@@ -11,7 +11,7 @@ Any other value stops the app.
 | Cookies marked Secure | No | Yes | Yes |
 | Site password | No | Required | No |
 | Database | Local default allowed | Own, name contains `staging`, `sslmode=require` | Own, name without `staging`, `sslmode=require` |
-| File storage | `local` | `r2`, bucket contains `staging` | `r2`, bucket without `staging` |
+| File storage | `local` | `r2` or `b2`, bucket contains `staging` | `r2` or `b2`, bucket without `staging` |
 | `PUBLIC_URL` (https) | Optional | Required | Required |
 | `TRUST_PROXY` | 0 | 1 or more | 1 or more |
 | Payment keys | Test only | Test only | Test only (live not supported yet) |
@@ -24,10 +24,27 @@ Any other value stops the app.
 | `PUBLIC_URL` | `https://...` of the staging site, no path | |
 | `TRUST_PROXY` | `1` | |
 | `STAGING_ACCESS_PASSWORD` | 16+ random characters | yes |
-| `STORAGE_PROVIDER` | `r2` | |
+| `STORAGE_PROVIDER` | `b2` (Backblaze) or `r2` (Cloudflare). Add only that provider's settings below | |
+
+### With `STORAGE_PROVIDER=b2` (Backblaze B2)
+| Name | Meaning | Secret |
+|---|---|---|
+| `B2_ENDPOINT` | the bucket's S3 address with `https://`, e.g. `https://s3.us-east-005.backblazeb2.com`; no bucket name or path | |
+| `B2_REGION` | the middle part of that address, e.g. `us-east-005` | |
+| `B2_BUCKET` | the private bucket's name, e.g. `omnibiz-staging-private`; it must contain `staging` | |
+| `B2_KEY_ID` | the `keyID` of an application key limited to that bucket. Not the master key, which does not work with the S3 API | yes |
+| `B2_APPLICATION_KEY` | the `applicationKey` of the same key; Backblaze shows it once | yes |
+
+### With `STORAGE_PROVIDER=r2` (Cloudflare R2)
+| Name | Meaning | Secret |
+|---|---|---|
 | `R2_ACCOUNT_ID` | your Cloudflare account ID, not a name and not a web address, e.g. `0123456789abcdef0123456789abcdef` (made up) | |
 | `R2_BUCKET` | the name of the private bucket, e.g. `omnibiz-staging-files`; it must contain `staging` | |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | token limited to that bucket | yes |
+
+### Payments, with either provider
+| Name | Value | Secret |
+|---|---|---|
 | `PAYSTACK_SECRET_KEY` | optional, `sk_test_...` | yes |
 | `PAYSTACK_WEBHOOK_SECRET` | optional, `whsec_...` | yes |
 
