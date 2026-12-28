@@ -21,6 +21,16 @@ Implement `FileScanner` in `src/services/files/scanner.ts`. Infected files are r
 ## Moving to Cloudflare R2
 Create a private bucket (keep public access off) and an API token limited to it. Set `STORAGE_PROVIDER=r2` and the four `R2_*` variables on the server only. Then test upload, download and deletion against the real bucket: this has not been done.
 
+## Backblaze B2
+Set `STORAGE_PROVIDER=b2` and the five `B2_*` variables (see ENVIRONMENT_VARIABLES.md). It uses
+Backblaze's S3-compatible API with these differences from R2:
+- No "do not overwrite" condition on uploads (B2 does not implement it). Keys are new random values.
+- The SDK's extra checksum headers are turned off (B2 does not accept them).
+- Deleting lists the file's versions and removes each, because a plain delete only hides it.
+
+Tested with simulated replies only. Upload, download and deletion have not been run against a real
+bucket. Changing `STORAGE_PROVIDER` does not move files that are already stored.
+
 ## Limits of the current checks
 - PDF script detection cannot see inside compressed objects.
 - Uploads are held in memory (limit 25 MB by default).

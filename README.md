@@ -8,7 +8,7 @@ one-year downloads and an earnings ledger.
 ## What works
 - Mobile web app: store, product, bundle, shop, account, purchases, selling, moderation
 - Own accounts and sessions; optional tokens from the main OMNIBIZ app
-- File upload with quarantine and moderator approval (local or Cloudflare R2)
+- File upload with quarantine and moderator approval (local, Cloudflare R2 or Backblaze B2)
 - Mock payments in development; Paystack adapter for test keys (not yet tried against Paystack)
 - Refund, dispute and chargeback messages; compensating ledger entries
 - Break-even calculator

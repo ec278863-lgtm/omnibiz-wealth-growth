@@ -10,6 +10,7 @@ Nothing is deployed. Deploy only with the owner's approval. Production is **not*
 | Start | `npm start`, or `npm run start:migrated` for hosts without a shell |
 | Check | `GET /health` |
 
+- Files: `STORAGE_PROVIDER` is `r2` or `b2`; see ENVIRONMENT_VARIABLES.md.
 - Node 22 (`.node-version`). One instance only: sign-in and upload limits are held in memory.
 - Back up the database before upgrading one that has data. Migrations run in order and are recorded.
 - Migration 008 adds columns, a table and a unique index, and extends verified purchases. If an old

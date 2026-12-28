@@ -145,6 +145,13 @@ export const config = {
       secretAccessKey: optionalEnv('R2_SECRET_ACCESS_KEY'),
       bucket: optionalEnv('R2_BUCKET'),
     },
+    b2: {
+      endpoint: optionalEnv('B2_ENDPOINT'),
+      region: optionalEnv('B2_REGION'),
+      bucket: optionalEnv('B2_BUCKET'),
+      keyId: optionalEnv('B2_KEY_ID'),
+      applicationKey: optionalEnv('B2_APPLICATION_KEY'),
+    },
   },
 
   uploads: {

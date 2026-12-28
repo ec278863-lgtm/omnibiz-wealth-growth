@@ -29,6 +29,7 @@ Payments are test mode only and nothing is deployed.
 | **No two-step sign-in** | |
 | **Paystack not verified** | Built from the documentation; tests simulate Paystack's replies. |
 | **R2 not verified** | No real bucket has been used. Privacy depends on the bucket and token settings. |
+| **B2 not verified** | No real bucket has been used. Tests simulate Backblaze's replies. |
 | **Hosting not verified** | Proxy depth, HTTPS, logs and database access need checking on the real host. |
 | **No penetration test** | An independent one is required. |
 | Shared staging password | One password for all testers; change it when someone leaves. |
@@ -44,7 +45,7 @@ Payments are test mode only and nothing is deployed.
 1. Sign-in, session and recovery design (`services/auth`, `api/middleware/auth.ts`)
 2. File checks against crafted ZIP, PDF and Office files (`services/files/inspect.ts`)
 3. Real Paystack test-mode webhooks, refunds and reconciliation
-4. A real R2 bucket: privacy settings, key permissions, signed links
+4. A real R2 or B2 bucket: privacy settings, key permissions, signed links
 5. Hosting set-up: HTTPS, proxy, secrets, database access, backups
 6. Penetration and load testing of the deployed copy
 7. Legal review before holding or paying out any money

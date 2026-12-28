@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+### Added
+- Backblaze B2 as a second file storage provider (`STORAGE_PROVIDER=b2`, `B2_*` settings). Not yet
+  tried against a real bucket. R2 behaves as before.
+
 ## 0.7.0 — 2026-12-27 (staging preparation)
 
 ### Changed
